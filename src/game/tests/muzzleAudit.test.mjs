@@ -78,7 +78,7 @@ test('engine wiring: target-facing with dead-zone, muzzle-aimed vectors, helpers
   assert.match(engineSource, /crewMuzzle\(characterArt\.definition\.crewInd,t\)/, 'helpers originate at the measured hand point');
   assert.match(engineSource, /pedestalMuzzlePoint/, 'pedestal barrel-tip muzzle helper exists');
   // no duplicate art: crew path unchanged from the Don v2 fix
-  assert.match(engineSource, /drawCrewHelper\(ctx,characterArt,t\)/);
+  assert.match(engineSource, /if\(donArt&&donArt\.crewInd&&\(run\.coop\|\|\(run\.character\.id==='don'&&specialTimer>0\)\)\)drawCrewHelper\(ctx,donArt,t\);else drawHelper\(/, 'draw validated Don crew art or the mutually exclusive fallback');
   assert.match(engineSource, /else drawHelper\(ctx,Math\.round\(t\.x\),Math\.round\(t\.y\),t\.color\)\}/);
 });
 

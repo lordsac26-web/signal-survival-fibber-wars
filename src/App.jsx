@@ -16,8 +16,10 @@ import LoginRedirect from '@/components/game/LoginRedirect';
 import Player from '@/pages/Player';
 import FieldGuide from '@/pages/FieldGuide';
 import Settings from '@/pages/Settings';
-import Multiplayer from '@/pages/Multiplayer';
+import { lazy, Suspense } from 'react';
 // Add page imports here
+
+const Multiplayer = lazy(() => import('@/pages/Multiplayer'));
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin } = useAuth();
@@ -48,7 +50,7 @@ const AuthenticatedApp = () => {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route element={<ProtectedRoute unauthenticatedElement={<LoginRedirect />} />}>
         <Route path="/player" element={<Player />} />
-        <Route path="/multiplayer" element={<Multiplayer />} />
+        <Route path="/multiplayer" element={<Suspense fallback={<div role="status" className="fixed inset-0 flex items-center justify-center text-sm text-muted-foreground">Loading…</div>}><Multiplayer /></Suspense>} />
       </Route>
       <Route path="*" element={<PageNotFound />} />
     </Routes>
