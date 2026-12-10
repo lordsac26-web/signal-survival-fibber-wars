@@ -9,6 +9,9 @@
     "y": 0.90625
   },
   "fps": 8,
+  "death": {
+    "columns": 7
+  },
   "animations": {
     "down": [
       {

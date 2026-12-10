@@ -39,6 +39,12 @@
     "frameWidth": 198,
     "frameHeight": 138
   },
+  "death": {
+    "columns": 7,
+    "rows": 1,
+    "frameWidth": 178,
+    "frameHeight": 138
+  },
   "muzzle": {
     "x": 163,
     "y": 66,

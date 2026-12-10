@@ -37,6 +37,9 @@
   "fx": {
     "columns": 2
   },
+  "death": {
+    "columns": 7
+  },
   "fps": 8,
   "outputs": {
     "idle-front": {

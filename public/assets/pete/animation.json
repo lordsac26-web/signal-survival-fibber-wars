@@ -2,8 +2,8 @@
   "frameWidth": 124,
   "frameHeight": 124,
   "idleFront": {
-    "file": "idle-front.png",
-    "columns": 1
+    "file": "idle-breathe.png",
+    "columns": 6
   },
   "walkSide": {
     "file": "walk-side.png",

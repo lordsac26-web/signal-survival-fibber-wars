@@ -36,6 +36,12 @@
     "frameWidth": 277,
     "frameHeight": 119
   },
+  "death": {
+    "columns": 7,
+    "rows": 1,
+    "frameWidth": 158,
+    "frameHeight": 120
+  },
   "fps": 8,
   "muzzle": {
     "x": 131,

@@ -48,25 +48,36 @@ oracle:Object.freeze({
   atlas:'/assets/oracle/movement.png',portrait:'/assets/oracle/portrait.png',hurtTint:'rgba(251,113,133,.6)',
   manifest:'/assets/oracle/animation.json',
   sources:{atlas:source+'6000b350b_oracle-movement.png',portrait:source+'ddab5b16f_oracle-portrait.png',manifest:source+'e3ac4cbf8_oracle-animation.json'},
+  extras:[['death','/assets/oracle/death.png',511,64]],
   width:448,height:320,cell:64,columns:7,rows:5,fps:8,worldSize:48,
   anchorX:.5,anchorY:.90625,
   directions:{down:0,left:64,right:128,up:192},idleRow:256,
-  muzzle:{x:43,y:35,cellW:64,cellH:64}
+  muzzle:{x:43,y:35,cellW:64,cellH:64},
+  deathColumns:7,deathCellW:73,deathCellH:64,
+  manifestSpec:{columns:7,rows:5,frameWidth:64,frameHeight:64,'anchor.y':.90625,'death.columns':7}
 }),
-veteran:Object.freeze(tech('veteran',78,132,
-  {atlasW:675,atlasH:120,cellW:75,cellH:120,frames:9},
-  {atlasW:544,atlasH:113,cellW:68,cellH:113,frames:8},
-  {atlasW:544,atlasH:113,cellW:68,cellH:113,frames:8},
-  {atlasW:792,atlasH:124,cellW:132,cellH:124,frames:6,muzzle:{x:131,y:36}},
-  {atlasW:1939,atlasH:119,cellW:277,cellH:119,frames:7,path:'/assets/veteran/knowledge-dump.png',knowledgeDump:true}
-)),
-clone:Object.freeze(tech('clone',74,124,
-  {atlasW:648,atlasH:112,cellW:72,cellH:112,frames:9},
-  {atlasW:504,atlasH:114,cellW:63,cellH:114,frames:8},
-  {atlasW:520,atlasH:115,cellW:65,cellH:115,frames:8},
-  {atlasW:720,atlasH:112,cellW:120,cellH:112,frames:6,muzzle:{x:119,y:41}},
-  {atlasW:1448,atlasH:114,cellW:181,cellH:114,frames:8}
-)),
+veteran:Object.freeze((()=>{
+  const d=tech('veteran',78,132,
+    {atlasW:675,atlasH:120,cellW:75,cellH:120,frames:9},
+    {atlasW:544,atlasH:113,cellW:68,cellH:113,frames:8},
+    {atlasW:544,atlasH:113,cellW:68,cellH:113,frames:8},
+    {atlasW:792,atlasH:124,cellW:132,cellH:124,frames:6,muzzle:{x:131,y:36}},
+    {atlasW:1939,atlasH:119,cellW:277,cellH:119,frames:7,path:'/assets/veteran/knowledge-dump.png',knowledgeDump:true});
+  d.extras.push(['death','/assets/veteran/death.png',1106,120]);
+  d.manifestSpec['death.columns']=7;
+  return {...d,deathColumns:7,deathCellW:158,deathCellH:120};
+})()),
+clone:Object.freeze((()=>{
+  const d=tech('clone',74,124,
+    {atlasW:648,atlasH:112,cellW:72,cellH:112,frames:9},
+    {atlasW:504,atlasH:114,cellW:63,cellH:114,frames:8},
+    {atlasW:520,atlasH:115,cellW:65,cellH:115,frames:8},
+    {atlasW:720,atlasH:112,cellW:120,cellH:112,frames:6,muzzle:{x:119,y:41}},
+    {atlasW:1448,atlasH:114,cellW:181,cellH:114,frames:8});
+  d.extras.push(['death','/assets/clone/death.png',1036,112]);
+  d.manifestSpec['death.columns']=7;
+  return {...d,deathColumns:7,deathCellW:148,deathCellH:112};
+})()),
 don:Object.freeze((()=>{
   // Dispatch Don v2: the 'Escalate to Field Crew' special plays the solo
   // radio-up/directing poses (special strip frames 0-6) ONCE as its
@@ -83,15 +94,21 @@ don:Object.freeze((()=>{
     // Per-figure boxes in the atlas, helper index order E,S,W,N (bottom-aligned).
     frames:[{x:0,y:0,w:43,h:109},{x:47,y:15,w:33,h:94},{x:84,y:8,w:47,h:101},{x:135,y:18,w:36,h:91}]});
   d.extras.push(['crewInd',crewInd.atlas,crewInd.atlasW,crewInd.atlasH]);
-  return {...d,specialActivationFrames:7,specialFps:4,specialDuration:8,crewInd};
+  d.extras.push(['death','/assets/don/death.png',1141,124]);
+  d.manifestSpec['death.columns']=7;
+  return {...d,specialActivationFrames:7,specialFps:4,specialDuration:8,crewInd,deathColumns:7,deathCellW:163,deathCellH:124};
 })()),
-nomad:Object.freeze(tech('nomad',76,140,
-  {atlasW:684,atlasH:138,cellW:76,cellH:138,frames:9},
-  {atlasW:648,atlasH:138,cellW:72,cellH:138,frames:9},
-  {atlasW:648,atlasH:138,cellW:72,cellH:138,frames:9},
-  {atlasW:984,atlasH:138,cellW:164,cellH:138,frames:6,muzzle:{x:163,y:66,cellW:164,cellH:138}},
-  {atlasW:1584,atlasH:138,cellW:198,cellH:138,frames:8}
-)),
+nomad:Object.freeze((()=>{
+  const d=tech('nomad',76,140,
+    {atlasW:684,atlasH:138,cellW:76,cellH:138,frames:9},
+    {atlasW:648,atlasH:138,cellW:72,cellH:138,frames:9},
+    {atlasW:648,atlasH:138,cellW:72,cellH:138,frames:9},
+    {atlasW:984,atlasH:138,cellW:164,cellH:138,frames:6,muzzle:{x:163,y:66,cellW:164,cellH:138}},
+    {atlasW:1584,atlasH:138,cellW:198,cellH:138,frames:8});
+  d.extras.push(['death','/assets/nomad/death.png',1246,138]);
+  d.manifestSpec['death.columns']=7;
+  return {...d,deathColumns:7,deathCellW:178,deathCellH:138};
+})()),
 admin:Object.freeze((()=>{
   // No Accountability Admin — cut from the 1024x683 opaque-magenta source
   // (exact-palette keying + bounded fringe recolour, magenta key + thin
@@ -192,12 +209,12 @@ dirty:Object.freeze(tech('blob',90,98,
 // minis are simulated as independent entities at runtime instead.
 pete:Object.freeze((()=>{
   const d=tech('pete',124,124,
-    {atlasW:124,atlasH:124,cellW:124,cellH:124,frames:1},
+    {atlasW:744,atlasH:124,cellW:124,cellH:124,frames:6},
     {atlasW:744,atlasH:124,cellW:124,cellH:124,frames:6},
     {atlasW:744,atlasH:124,cellW:124,cellH:124,frames:6},
     {atlasW:496,atlasH:124,cellW:124,cellH:124,frames:4},
     {atlasW:980,atlasH:140,cellW:140,cellH:140,frames:7});
-  return {...d,worldSize:58,idleBreathFrames:1,specialActivationFrames:7,specialFps:8,specialDuration:1.2};
+  return {...d,atlas:'/assets/pete/idle-breathe.png',worldSize:58,idleBreathFrames:6,specialActivationFrames:7,specialFps:8,specialDuration:1.2};
 })()),
 // Macrobend Beast — cut from the provided JPEG (magenta-checker/flat pink bg,
 // exact-palette keying + distance-scaled fringe unmixing). Strips: idle (4f),
