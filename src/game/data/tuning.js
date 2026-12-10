@@ -15,3 +15,4 @@ export const spawnDoubleChance=wave=>wave>=8?0:Math.min(.18,wave*.03);
 const enemyCapSteps=wave=>Math.floor(Math.max(0,wave-1)/6);
 export const baselineActiveEnemyCap=wave=>Math.min(14,6+enemyCapSteps(wave));
 export const maxActiveEnemies=wave=>baselineActiveEnemyCap(wave)+Math.min(4,enemyCapSteps(wave));
+export const waveBudget=wave=>Math.round(22+Math.max(0,wave-1)*8.2);

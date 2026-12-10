@@ -44,6 +44,10 @@ import drawConeEnemy from '@/game/art/drawConeEnemy';
 import { scaledEnemy, enemyDamageMultiplier } from '@/game/combat/difficulty';
 import { turretInstanceCap, structureItemCap, structureCap, turretStats, structureTurretStats, PLACE_PROXIMITY, ENGINEER_DEPLOY_CD_MULT } from '@/game/combat/deployableRules';
 import { createEncounterDirector, perimeterSpawn } from '@/game/combat/encounterDirector';
+import { createWaveDirector } from '@/game/combat/spawnDirector';
+import { deterministicWaveTheme } from '@/game/data/waveThemes';
+import { ELITE_AFFIXES, applyAffixes } from '@/game/data/eliteAffixes';
+import { ENEMY_COSTS } from '@/game/data/enemyCosts';
 import { CAMP_ATTACK, createCampState, updateCamp, campVelocity } from '@/game/combat/antiCamp';
 import drawCampCone from '@/game/art/drawCampCone';
 import { PIN,createPinState,stepPin,sidestepVelocity } from '@/game/combat/bossAntiPin';
@@ -112,7 +116,8 @@ export function createSignalEngine(canvas,run,input,cb,paused={current:false},ch
  let slow=0,timeScale=1,shakeMag=0,clauseFired=false,burstCount=0,dying=0,deathDone=false;
  const duration=waveDuration(run.wave);let time=duration,signal=run.signal,earnedSignal=run.earnedSignal||0,kills=run.kills,xp=run.xp||0,levels=0,specialCooldown=run.specialCooldown||0,specialTimer=0,damageDealt=run.damageDealt||0;const killsByType={...(run.killsByType||{})};
  let healed=run.healed||0,damageTaken=run.damageTaken||0,xpEarnedWave=0;const startKills=run.kills,startEarned=run.earnedSignal||0;
- const director=createEncounterDirector(run.wave),camp=createCampState(550,400);let heading=0;
+ const rng=typeof run.random==='function'?run.random:()=>Math.random();
+ const director=createEncounterDirector(run.wave,rng),waveDirector=createWaveDirector({wave:run.wave,theme:run.waveTheme||'standard',random:rng}),camp=createCampState(550,400);let heading=0;
  const p={x:0,y:0,r:17,hp:run.hp,maxHp:run.maxHp,inv:0,regen:0};let hurtBoost=0,firstBlockUsed=false;const cooldowns=new Float32Array(run.weapons.length);
  let queryX=0,queryY=0,queryR=0,queryDamage=0,queryColor='#fff',queryShot=null,queryHits=0,queryStruct=null,nearestBest=null,nearestDist=0;
  let queryLimit=Infinity,queryOriginX=0,queryOriginY=0,queryArcAngle=0,queryArcHalf=Math.PI;
@@ -129,13 +134,22 @@ export function createSignalEngine(canvas,run,input,cb,paused={current:false},ch
  function damageNumber(x,y,value,crit){if(performance.now()-lastNumber<45)return;lastNumber=performance.now();let n=numbers.acquire();if(!n)return;n.x=x;n.y=y;n.life=.55;n.value=Math.round(value);n.crit=crit}
  // CASH MONEY: while the clone's signature timer runs, every enemy Signal drop
 // (including lucky bonus drops) pays double.
-function kill(e){if(!e.active)return;if(e.ditch){stepDitch(e.ditch,0,{alive:false});if(ditchArt){const w=wrecks.acquire();if(w){w.x=e.x;w.y=e.y;w.facing=e.ditch.facing;w.t=0;w.dur=DITCH.deathDuration}}}const gain=charId==='isr'?outageKillHeal(p,specialTimer,true):0;if(gain>0){healed+=gain;if(spriteState){spriteState.heal=.45;spriteState.special=specialTimer}cb.flash(`+${Number(gain.toFixed(1))} HP — OUTAGE DECLARATION`);cb.event?.({type:'outageHeal',time:duration-time,amount:gain,index:e.poolIndex})}cb.event?.({type:'ownedKill',time:duration-time,index:e.poolIndex,kind:e.kind});kills++;killsByType[e.kind]=(killsByType[e.kind]||0)+1;const cashMul=specialTimer>0&&run.character.special.id==='cash'?2:1;const d=pickups.acquire();if(d){d.x=e.x;d.y=e.y;d.value=(e.value+(Math.random()<(run.bonusSignal||0)?e.value:0))*cashMul}if((run.luck||0)&&Math.random()<run.luck*.002){const b=pickups.acquire();if(b){b.x=e.x+7;b.y=e.y+7;b.value=e.value*cashMul}}if(run.cleaningKillsHeal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+run.cleaningKillsHeal);healed+=p.hp-before}particle(e.x,e.y,e.color,lowFx?2:10);if(e.elite)addShake(5);enemies.release(e)}
+function spawnSplitChildren(src){
+ const cfg=ELITE_AFFIXES.splitting;
+ for(let k=0;k<cfg.splitCount;k++){
+  if(activeFoeCount()>=maxActiveEnemies(run.wave))break;
+  const off=(k===0?-1:1)*Math.max(14,src.r*.7);
+  const child=spawnEnemy(src.kind,false,{tag:'split',affixes:[],splitChild:true,ignoreKindCap:true,x:clamp(src.x+off,20,W-20),y:clamp(src.y+(k===0?-8:8),20,H-20)});
+  if(child){child.hp=child.max=Math.max(1,src.max*cfg.splitHpPct);child.r=Math.max(9,Math.round(src.r*cfg.splitRadiusMult));child.splitChild=true}
+ }
+}
+function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('splitting')&&!e.splitChild&&!e.boss?{kind:e.kind,x:e.x,y:e.y,max:e.max,r:e.r}:null;if(e.ditch){stepDitch(e.ditch,0,{alive:false});if(ditchArt){const w=wrecks.acquire();if(w){w.x=e.x;w.y=e.y;w.facing=e.ditch.facing;w.t=0;w.dur=DITCH.deathDuration}}}const gain=charId==='isr'?outageKillHeal(p,specialTimer,true):0;if(gain>0){healed+=gain;if(spriteState){spriteState.heal=.45;spriteState.special=specialTimer}cb.flash(`+${Number(gain.toFixed(1))} HP — OUTAGE DECLARATION`);cb.event?.({type:'outageHeal',time:duration-time,amount:gain,index:e.poolIndex})}cb.event?.({type:'ownedKill',time:duration-time,index:e.poolIndex,kind:e.kind});kills++;killsByType[e.kind]=(killsByType[e.kind]||0)+1;const cashMul=specialTimer>0&&run.character.special.id==='cash'?2:1;const d=pickups.acquire();if(d){d.x=e.x;d.y=e.y;d.value=(e.value+(Math.random()<(run.bonusSignal||0)?e.value:0))*cashMul}if((run.luck||0)&&Math.random()<run.luck*.002){const b=pickups.acquire();if(b){b.x=e.x+7;b.y=e.y+7;b.value=e.value*cashMul}}if(run.cleaningKillsHeal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+run.cleaningKillsHeal);healed+=p.hp-before}particle(e.x,e.y,e.color,lowFx?2:10);if(e.elite)addShake(5);enemies.release(e);if(splitSource)spawnSplitChildren(splitSource)}
  // STAT HOOKS: damage/attackSpeed/crit/range multiply or trigger here;
  // spliceQuality adds craftsmanship damage; cleanliness is a damage bonus vs
  // dirty impairments; instakill fails the inspection instantly; lifeSteal is
  // % of damage dealt returned as HP; knockback (item stat + crit special) shoves.
  // NOTE: hit() multiplies by run.damage — callers pass UN-multipled base damage.
- function hit(e,base,color,melee=false){if(!e.active)return;const crit=Math.random()<(run.crit||0);let amount=base*run.damage*(crit?2:1)*(1+(run.spliceQuality||0)*.004);if(e.dirty)amount*=1+(run.cleanliness||0)*.01;if(!e.boss&&Math.random()<(run.instakill||0)){amount=e.hp+1;cb.flash('FIBBER DUMP!')}e.hp-=amount;damageDealt+=amount;queryHits++;particle(e.x,e.y,color,crit?8:2);damageNumber(e.x,e.y,amount,crit);if(crit){const kb=((run.critKnockback||0)+(run.knockback||0))*(1-Math.min(1,e.knockbackResist||0));if(kb){const a=Math.atan2(e.y-p.y,e.x-p.x);e.x+=Math.cos(a)*kb*8;e.y+=Math.sin(a)*kb*8}slow=.04;addShake(3)}if(run.lifeSteal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+amount*run.lifeSteal);healed+=p.hp-before}if(e.hp<=0)kill(e)}
+ function hit(e,base,color,melee=false){if(!e.active)return;const crit=Math.random()<(run.crit||0);let amount=base*run.damage*(crit?2:1)*(1+(run.spliceQuality||0)*.004);if(e.dirty)amount*=1+(run.cleanliness||0)*.01;if(!e.boss&&Math.random()<(run.instakill||0)){amount=e.hp+(e.shield||0)+1;cb.flash('FIBBER DUMP!')}if(e.shield>0){const absorbed=Math.min(e.shield,amount);e.shield-=absorbed;const overflow=amount-absorbed;if(overflow>0)e.hp-=overflow}else e.hp-=amount;damageDealt+=amount;queryHits++;particle(e.x,e.y,color,crit?8:2);damageNumber(e.x,e.y,amount,crit);if(crit){const kb=((run.critKnockback||0)+(run.knockback||0))*(1-Math.min(1,e.knockbackResist||0));if(kb){const a=Math.atan2(e.y-p.y,e.x-p.x);e.x+=Math.cos(a)*kb*8;e.y+=Math.sin(a)*kb*8}slow=.04;addShake(3)}if(run.lifeSteal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+amount*run.lifeSteal);healed+=p.hp-before}if(e.hp<=0)kill(e)}
  // Shared player-damage path: contact and the boss's FEC pellets both funnel
  // through armor, dodge, signalStrength and the hurt flash.
  function clearOutage(){specialTimer=0;if(spriteState){spriteState.special=0;spriteState.heal=0}}
@@ -150,15 +164,20 @@ function kill(e){if(!e.active)return;if(e.ditch){stepDitch(e.ditch,0,{alive:fals
  function nearest(range){queryX=p.x;queryY=p.y;nearestBest=null;nearestDist=range;grid.visit(p.x,p.y,range,nearestVisitor);return nearestBest}
  function nearestAt(x,y,range){queryX=x;queryY=y;nearestBest=null;nearestDist=range;grid.visit(x,y,range,nearestVisitor);return nearestBest}
  function activeFoeCount(){return enemies.items.length-enemies.freeCount}
- function spawnEnemy(kind,force,request={}){if(!force&&activeFoeCount()>=maxActiveEnemies(run.wave))return;const e=enemies.acquire();if(!e)return;const base=ENEMIES[kind||pickEnemyKind(TYPES,run.wave)],edge=request.edge??((Math.random()*4)|0),pad=35;e.kind=kind||Object.keys(ENEMIES).find(id=>ENEMIES[id]===base);
- if(request.angle!==undefined)Object.assign(e,perimeterSpawn(p,{x:camX,y:camY,width:viewW,height:viewH},request.angle,pad));
- else{e.x=edge===1?camX+viewW+pad:edge===3?camX-pad:camX+(request.edge!==undefined?.5:Math.random())*viewW;e.y=edge===0?camY-pad:edge===2?camY+viewH+pad:camY+(request.edge!==undefined?.5:Math.random())*viewH}
- Object.assign(e,scaledEnemy(base,run.wave));e.r=base.r;e.color=base.color;e.elite=!!base.elite;e.dirty=!!base.dirty;e.sound=base.sound;e.lastShot=-1;e.sprite=enemySprite(e.kind,base);
+ function activeCountsByKind(){const counts={};for(let i=0;i<enemies.items.length;i++){const o=enemies.items[i];if(o.active)counts[o.kind]=(counts[o.kind]||0)+1}return counts}
+ function spawnEnemy(kind,force,request={}){if(!force&&activeFoeCount()>=maxActiveEnemies(run.wave))return;const chosen=kind||pickEnemyKind(TYPES,run.wave,rng);if(!chosen||!ENEMIES[chosen])return;const e=enemies.acquire();if(!e)return;const base=ENEMIES[chosen],edge=request.edge??((rng()*4)|0),pad=35;e.kind=chosen;
+ if(request.x!==undefined&&request.y!==undefined){e.x=request.x;e.y=request.y}
+ else if(request.angle!==undefined)Object.assign(e,perimeterSpawn(p,{x:camX,y:camY,width:viewW,height:viewH},request.angle,pad));
+ else{e.x=edge===1?camX+viewW+pad:edge===3?camX-pad:camX+(request.edge!==undefined?.5:rng())*viewW;e.y=edge===0?camY-pad:edge===2?camY+viewH+pad:camY+(request.edge!==undefined?.5:rng())*viewH}
+ Object.assign(e,scaledEnemy(base,run.wave));e.r=base.r;e.color=base.color;e.elite=!!base.elite;e.dirty=!!base.dirty;e.sound=base.sound;e.lastShot=-1;e.sprite=enemySprite(e.kind,base);e.lastVx=0;e.lastVy=0;
  e.art=null;e.anim=null;e.pud=null;e.sq=null;e.jit=null;e.mac=null;e.critter=null;e.ditch=null;e.caster=null;e.campCast=null;e.boss=false;e.pin=null;e.shoutT=0;e.shoutCd=0;e.novaT=0;e.novaCd=0;
- if(e.kind==='ditch'){let live=0;for(const o of enemies.items)if(o!==e&&o.active&&o.kind==='ditch')live++;if(live>=DITCH.maxActive){enemies.release(e);return}e.ditch=createDitchState();e.art=ditchArt}
- if(e.kind==='attenuation'){let live=0;for(const o of enemies.items)if(o!==e&&o.active&&o.kind==='attenuation')live++;if(live>=APPARITION.maxActive){enemies.release(e);return}e.caster=createConeState(APPARITION);e.art=apparitionArt}
+ applyAffixes(e,request.affixes||[]);
+ const kindCap=request.ignoreKindCap?Infinity:(ENEMY_COSTS[e.kind]?.maxActive??Infinity);
+ if(Number.isFinite(kindCap)){let live=0;for(const o of enemies.items)if(o!==e&&o.active&&o.kind===e.kind)live++;if(live>=kindCap){enemies.release(e);return}}
+ if(e.kind==='ditch'){e.ditch=createDitchState(rng);e.art=ditchArt}
+ if(e.kind==='attenuation'){e.caster=createConeState(APPARITION);e.art=apparitionArt}
  if(e.kind==='crosstalk'){e.critter=createCritterState();e.art=critterArt}
- if(e.kind==='jitter'&&jitterArt){e.art=jitterArt;e.jit=createJitterState()}
+ if(e.kind==='jitter'&&jitterArt){e.art=jitterArt;e.jit=createJitterState(rng)}
  if(e.kind==='lag'&&lagArt){e.art=lagArt;e.anim=createLagAnimation()}if(e.kind==='dirty'&&blobArtDef){e.art=blobArtDef;e.anim=createTechAnimation();e.anim.special=.5}
  if(e.kind==='packet'&&puddingArt){e.art=puddingArt;e.anim=createPuddingAnimation();e.pud=initPuddingState()}
  // REPEAT PETE: the original carries a 30s clone-pulse clock; the mini is a
@@ -168,9 +187,9 @@ function kill(e){if(!e.active)return;if(e.ditch){stepDitch(e.ditch,0,{alive:fals
  if((e.kind==='pete'||e.kind==='peteMini')&&petArt){e.art=petArt;e.anim=createTechAnimation()}
   // MACROBEND BEAST: chase state machine + animation; the cast ring spawns
   // from the stepBend 'fire' action inside the enemy loop.
-  if(e.kind==='bend'&&bendArt){e.art=bendArt;e.anim=createBendAnimation();e.mac=createBendState()}
+  if(e.kind==='bend'&&bendArt){e.art=bendArt;e.anim=createBendAnimation();e.mac=createBendState(rng)}
   if(e.elite&&!e.caster&&!e.ditch){e.campConfig={...CAMP_ATTACK,damage:e.damage};e.campCast=createConeState(e.campConfig)}
-  cb.event?.({type:'enemySpawn',kind:e.kind,time:duration-time,tag:request.tag||'ordinary',edge:request.edge,x:e.x,y:e.y,hp:e.hp,damage:e.damage,active:activeFoeCount(),forced:!!force});return e;}
+  cb.event?.({type:'enemySpawn',kind:e.kind,time:duration-time,tag:request.tag||'ordinary',edge:request.edge,x:e.x,y:e.y,hp:e.hp,damage:e.damage,active:activeFoeCount(),forced:!!force,affixes:e.affixes});return e;}
  function spawnPeteMini(src){if(activeFoeCount()>=maxActiveEnemies(run.wave))return;const m=enemies.acquire();if(!m)return;const base=ENEMIES.peteMini;
   m.kind='peteMini';m.x=clamp(src.x+(Math.random()<.5?-1:1)*26,20,W-20);m.y=clamp(src.y+(Math.random()<.5?-1:1)*26,20,H-20);
   Object.assign(m,scaledEnemy(base,run.wave,false));m.r=base.r;
@@ -363,7 +382,7 @@ function kill(e){if(!e.active)return;if(e.ditch){stepDitch(e.ditch,0,{alive:fals
  // Single completion funnel (wave clear or player defeat): harvest, the
  // solo checkpoint payload, and the meeting/lure cleanup all run exactly
  // once — the death-sequence hold calls the same complete(false).
- function complete(won){if(deathDone)return;deathDone=true;meeting.active=false;const harvest=won?Math.round(run.harvesting||0):0;signal+=harvest;earnedSignal+=harvest;sfx(won?'clear':'death');cancelAnimationFrame(raf);cb.finish({...run,hp:Math.max(0,p.hp),signal,earnedSignal,kills,xp,pendingLevels:levels,specialProgress:0,specialUnlocked:true,specialCooldown,deployCds:{...deployCds},won,damageDealt:Math.round(damageDealt),healed:Math.round(healed),damageTaken:Math.round(damageTaken),killsByType,lastWaveMetrics:{duration:duration-Math.max(0,time),kills:kills-startKills,earnedSignal:earnedSignal-startEarned,xpEarned:+xpEarnedWave.toFixed(2),levelsGained:levels}})}
+ function complete(won){if(deathDone)return;deathDone=true;meeting.active=false;const harvest=won?Math.round(run.harvesting||0):0;signal+=harvest;earnedSignal+=harvest;const nextWaveTheme=won?deterministicWaveTheme(run.seed,run.wave+1,run.waveTheme||'standard'):run.nextWaveTheme;sfx(won?'clear':'death');cancelAnimationFrame(raf);cb.finish({...run,nextWaveTheme,hp:Math.max(0,p.hp),signal,earnedSignal,kills,xp,pendingLevels:levels,specialProgress:0,specialUnlocked:true,specialCooldown,deployCds:{...deployCds},won,damageDealt:Math.round(damageDealt),healed:Math.round(healed),damageTaken:Math.round(damageTaken),killsByType,lastWaveMetrics:{duration:duration-Math.max(0,time),kills:kills-startKills,earnedSignal:earnedSignal-startEarned,xpEarned:+xpEarnedWave.toFixed(2),levelsGained:levels}})}
  function fixedUpdate(dt){
   const oldX=p.x,oldY=p.y;
   if(run.coopAuthoritative){
@@ -439,9 +458,14 @@ function kill(e){if(!e.active)return;if(e.ditch){stepDitch(e.ditch,0,{alive:fals
   if(!bossSpawned&&bossWave(run.wave)){bossSpawned=true;spawnBoss()}
   // Outage affects locomotion ONLY: ordinary spawn attempts, double chance and caps stay unchanged.
 if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
+ waveDirector.refill(dt);
  const requests=director.next(duration-time,activeFoeCount(),maxActiveEnemies(run.wave),heading);
- for(const request of requests)spawnEnemy(request.kind,false,request);
- spawn-=dt;if(spawn<=0){if(activeFoeCount()<maxActiveEnemies(run.wave)-Math.max(director.reserved(),enemies.items.some(e=>e.active&&e.kind==='pete'&&e.cloneT<=1)?1:0)){spawnEnemy();if(Math.random()<spawnDoubleChance(run.wave)&&activeFoeCount()<maxActiveEnemies(run.wave)-director.reserved())spawnEnemy()}spawn=spawnInterval(run.wave)}grid.clear();
+ for(const request of requests){
+  const counts=activeCountsByKind();
+  if(request.kind){waveDirector.chargeGuaranteed(request.kind);spawnEnemy(request.kind,false,{...request,affixes:waveDirector.rollAffixesFor(request.kind)})}
+  else{const picked=waveDirector.pickGuaranteedKind({types:TYPES,activeByKind:counts});spawnEnemy(picked.kind,false,{...request,affixes:picked.affixes})}
+ }
+ spawn-=dt;if(spawn<=0){if(activeFoeCount()<maxActiveEnemies(run.wave)-Math.max(director.reserved(),enemies.items.some(e=>e.active&&e.kind==='pete'&&e.cloneT<=1)?1:0)){const first=waveDirector.pickNext({types:TYPES,activeByKind:activeCountsByKind()});if(first)spawnEnemy(first.kind,false,{affixes:first.affixes});if(rng()<spawnDoubleChance(run.wave)&&activeFoeCount()<maxActiveEnemies(run.wave)-director.reserved()){const second=waveDirector.pickNext({types:TYPES,activeByKind:activeCountsByKind()});if(second)spawnEnemy(second.kind,false,{tag:'double',affixes:second.affixes})}}spawn=waveDirector.spawnInterval()}grid.clear();
   for(let i=0;i<enemies.items.length;i++){const e=enemies.items[i];if(e.active)grid.insert(e)}
   structuresUpdate(dt); // mounts fire + pedestal buff, uses the freshly built enemy grid
   if(run.coop)stepCoopPeers(run,dt,{player:p,heal:amt=>{const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+amt);healed+=p.hp-before},damageBoss:amt=>{for(let i=0;i<enemies.items.length;i++){const b=enemies.items[i];if(b.active&&b.boss){b.hp-=amt;if(b.hp<=0)kill(b);break}}},nearestAt,launch,particle,flash:cb.flash});
@@ -523,6 +547,7 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
    if(charId==='isr')slowMul=outageMovement(specialTimer,p.hp,slowMul);
    const velocity=e.novaT>0||e.shoutT>0?{x:0,y:0}:e.campCast&&e.campCast.phase!=='chase'?{x:0,y:0}:e.ditch?ditchVelocity(e.ditch,a,spd*slowMul,slowMul):e.elite&&camp.active&&!meeting.active&&!campBusy&&!e.caster?campVelocity(e,tgt,spd*slowMul,Math.min(viewW,viewH)):e.caster?casterVelocity(e.caster,e.boss?ROUTER_ATTACK:APPARITION,a,spd*slowMul,distance(p,e),Math.min(viewW,viewH)):e.critter?critterVelocity(e.critter,a,spd*slowMul,slowMul):e.mac?bendVelocity(e.mac,a,spd*slowMul):e.jit?jitterVelocity(e.jit,a,spd*slowMul):{x:Math.cos(a)*spd*slowMul,y:Math.sin(a)*spd*slowMul};
    const mvx=velocity.x,mvy=velocity.y;
+   e.lastVx=mvx;e.lastVy=mvy;
    if(cb.inspect&&charId==='isr')e.outageMotion={x:mvx,y:mvy,slow:slowMul};
    const preX=e.x,preY=e.y;
    e.x+=mvx*dt;e.y+=mvy*dt;
@@ -570,7 +595,8 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
   rings:foeShots.items.filter(s=>s.active&&s.ring).map(s=>({x:s.x,y:s.y,remaining:s.remaining,damage:s.damage})),
   rocks:foeShots.items.filter(s=>s.active&&s.rock).map(s=>({x:s.x,y:s.y,remaining:s.remaining,damage:s.damage,r:s.r})),
   wrecks:wrecks.items.filter(w=>w.active).map(w=>({x:w.x,y:w.y,t:w.t,dur:w.dur,facing:w.facing})),
-  foes:enemies.items.filter(e=>e.active).slice(0,40).map(e=>({index:e.poolIndex,kind:e.kind,x:e.x,y:e.y,hp:e.hp,radius:e.r}))});
+  waveTheme:waveDirector.theme.id,director:waveDirector.getState(),
+  foes:enemies.items.filter(e=>e.active).slice(0,40).map(e=>({index:e.poolIndex,kind:e.kind,x:e.x,y:e.y,hp:e.hp,max:e.max,shield:e.shield||0,affixes:e.affixes||[],splitChild:!!e.splitChild,radius:e.r}))});
  }
  // Silly-but-mandated accessories: every turret and structure gets a hard hat
  // and googly eyes (pupils track whatever it's currently aiming at).
@@ -670,6 +696,16 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
   for(let i=0;i<enemies.items.length;i++){const e=enemies.items[i];if(e.active&&e.art&&e.x>camX-40&&e.x<camX+viewW+40&&e.y>camY-40&&e.y<camY+viewH+40){if(e.ditch)drawDitchWitch(ctx,e.art,e.ditch,e.x,e.y,e.ditch.phase==='chase');else if(e.caster)drawConeEnemy(ctx,e.art,e.caster,e.x,e.y);else if(e.critter)drawCrosstalk(ctx,critterArt,e.critter,e.x,e.y);else if(e.jit)drawJitterSprite(ctx,jitterArt,e.jit,e.x,e.y,e.jit.phase==='chase');else if(e.art===puddingArt)drawPuddingSprite(ctx,puddingArt,e.anim,e.x,e.y);else if(e.art===blobArtDef)drawTechEnemy(ctx,e.art,e.anim,e.x,e.y);else if(petArt&&(e.kind==='pete'||e.kind==='peteMini'))drawTechEnemy(ctx,petArt,e.anim,e.x,e.y,e.kind==='peteMini'?PETE.miniScale:1);else if(e.mac&&bendArtDef)drawBendSprite(ctx,bendArtDef,e.anim,e.x,e.y);else drawLagSprite(ctx,e.art,e.anim,e.x,e.y)}}
   for(let k=0;k<TYPES.length;k++){const kind=TYPES[k];for(let i=0;i<enemies.items.length;i++){const e=enemies.items[i];if(e.active&&!e.art&&e.kind===kind&&e.x>camX-40&&e.x<camX+viewW+40&&e.y>camY-40&&e.y<camY+viewH+40)ctx.drawImage(e.sprite,Math.round(e.x-e.sprite.width/2),Math.round(e.y-e.sprite.height/2))}}
   for(let i=0;i<enemies.items.length;i++){const e=enemies.items[i];if(e.active&&e.sq&&e.x>camX-90&&e.x<camX+viewW+90&&e.y>camY-90&&e.y<camY+viewH+90)drawSquirrelSprite(ctx,e.sq.art,e.sq,e.x,e.y)}
+  for(let i=0;i<enemies.items.length;i++){
+   const e=enemies.items[i];if(!e.active||(!e.affixes?.length&&!(e.shield>0)))continue;
+   if(e.x<camX-60||e.x>camX+viewW+60||e.y<camY-60||e.y>camY+viewH+60)continue;
+   const ex=Math.round(e.x),ey=Math.round(e.y);
+   if(e.affixes?.includes('fast')){const sp=Math.hypot(e.lastVx||0,e.lastVy||0);if(sp>10){const tx=ex-(e.lastVx/sp)*14,ty=ey-(e.lastVy/sp)*14;ctx.save();ctx.globalAlpha=.24;ctx.fillStyle=ELITE_AFFIXES.fast.color;ctx.beginPath();ctx.arc(Math.round(tx),Math.round(ty),Math.max(6,e.r*.6),0,7);ctx.fill();ctx.restore()}}
+   if(e.shield>0&&e.maxShield>0){const frac=Math.max(0,Math.min(1,e.shield/e.maxShield));ctx.save();ctx.strokeStyle=ELITE_AFFIXES.shielded.color;ctx.lineWidth=2.5;ctx.globalAlpha=.85;ctx.beginPath();ctx.arc(ex,ey,e.r+5,-Math.PI/2,-Math.PI/2+Math.PI*2*frac);ctx.stroke();ctx.globalAlpha=.14;ctx.fillStyle=ELITE_AFFIXES.shielded.color;ctx.beginPath();ctx.arc(ex,ey,e.r+4,0,7);ctx.fill();ctx.restore()}
+   if(e.affixes?.length){const py=ey-e.r-12,gap=26,startX=ex-((e.affixes.length-1)*gap)/2;ctx.save();ctx.font='bold 9px Chivo';ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let a=0;a<e.affixes.length;a++){const af=ELITE_AFFIXES[e.affixes[a]];if(!af)continue;const ax=Math.round(startX+a*gap);ctx.fillStyle='rgba(15,23,42,.82)';ctx.fillRect(ax-11,py-6,22,12);ctx.fillStyle=af.color;ctx.fillText(af.short,ax,py)}
+    ctx.restore()}
+  }
   }
   for(let i=0;i<shots.items.length;i++){const s=shots.items[i];if(s.active&&s.x>camX-28&&s.x<camX+viewW+28&&s.y>camY-28&&s.y<camY+viewH+28)drawProjectile(ctx,s)}
   for(let i=0;i<foeShots.items.length;i++){const s=foeShots.items[i];if(s.active&&s.x>camX-28&&s.x<camX+viewW+28&&s.y>camY-28&&s.y<camY+viewH+28){if(s.rock)drawDitchRock(ctx,ditchArt,s);else if(s.ring&&bendArtDef)drawBendRing(ctx,bendArtDef,s);else drawProjectile(ctx,s)}}

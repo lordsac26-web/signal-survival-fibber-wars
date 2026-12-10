@@ -1,7 +1,5 @@
-import { PETE } from '@/game/data/bosses';
-import { MACRO } from '@/game/combat/macrobend';
-import { APPARITION } from '@/game/combat/coneAttack';
-import { DITCH } from '@/game/combat/ditchWitch';
+import { ENEMY_COSTS } from '@/game/data/enemyCosts';
+import { themeWeightMultiplier } from '@/game/data/waveThemes';
 export const JITTER=Object.freeze({telegraph:1,recovery:.45,cooldown:12,initialMin:10,initialMax:15,radius:76*1.20,damage:12,activationRange:130,spawnWeight:.5});
 export const createJitterState=(random=Math.random)=>({phase:'chase',remaining:0,cooldown:JITTER.initialMin+random()*(JITTER.initialMax-JITTER.initialMin),clock:0,melee:0,facing:'right'});
 export function stepJitter(s,dt,{alive=true,playerAlive=true,dist=Infinity,visible=false,targetDx=0}={}){
@@ -24,23 +22,39 @@ export function jitterVelocity(s,angle,speed){
  return {x:Math.cos(angle)*forward-Math.sin(angle)*side,y:Math.sin(angle)*forward+Math.cos(angle)*side};
 }
 export const jitterPulseHits=(s,dist,inv)=>s.phase==='recover'&&inv<=0&&dist<=JITTER.radius;
-export function pickEnemyKind(types,wave,random=Math.random){
-  const eligible=types.slice(0,Math.min(types.length,2+(wave/2|0))).filter(id=>id!=='peteMini'&&id!=='ditch');
-  // Reuse its single existing pool entry; wave-4 inclusion replaces an attempt.
-  if(wave>=4&&!eligible.includes('crosstalk'))eligible.push('crosstalk');
-  if(wave>=APPARITION.wave&&!eligible.includes('attenuation'))eligible.push('attenuation');
-  if(wave>=PETE.minWave&&!eligible.includes('pete'))eligible.push('pete');
-  // MACROBEND BEAST: explicit wave-4 gate (the slice alone would surface it at
-  // wave 6) and the same half-weight gate the Jitter Bug uses.
-  if(wave>=MACRO.wave&&!eligible.includes('bend'))eligible.push('bend');
-  const u=random(),scaled=u*eligible.length,idx=Math.floor(scaled),frac=scaled-idx;
-  const kind=eligible[idx];
-  if(kind==='dirty'&&wave>=DITCH.wave&&types.includes('ditch')&&frac<DITCH.spawnWeight)return 'ditch';
-  if(kind==='attenuation'&&(wave<APPARITION.wave||random()>=APPARITION.weight))return 'lag';
-  if(kind!=='jitter'&&kind!=='bend'&&kind!=='pete')return kind;
-  if(kind==='jitter'&&random()<JITTER.spawnWeight)return kind;
-  if(kind==='bend'&&random()<MACRO.spawnWeight)return kind;
-  if(kind==='pete'&&random()<PETE.spawnWeight)return kind;
-  const ordinary=eligible.filter(id=>id!==kind),fallback=ordinary[Math.floor(random()*ordinary.length)];
-  return fallback==='attenuation'&&(wave<APPARITION.wave||random()>=APPARITION.weight)?'lag':fallback;
+// Data-driven enemy picker: reads unlock waves, costs, tags, base weights, and
+// per-kind caps from ENEMY_COSTS. Optional 4th argument enables budget gating,
+// wave-theme tag multipliers, per-kind active caps, and elite saving.
+export function pickEnemyKind(types,wave,random=Math.random,options=null){
+  const budget=options?.budget??Infinity;
+  const theme=options?.theme??null;
+  const activeByKind=options?.activeByKind??null;
+  const saveChance=options?.saveChance??0;
+  const unlocked=[];
+  for(let i=0;i<types.length;i++){
+    const id=types[i],entry=ENEMY_COSTS[id];
+    if(!entry||entry.weight<=0||wave<entry.minWave)continue;
+    if(activeByKind&&(activeByKind[id]||0)>=entry.maxActive)continue;
+    unlocked.push({id,entry});
+  }
+  if(!unlocked.length)return null;
+  if(saveChance>0&&Number.isFinite(budget)){
+    const unaffordableElite=unlocked.some(c=>c.entry.tags.includes('elite')&&c.entry.cost>budget);
+    if(unaffordableElite&&random()<saveChance)return null;
+  }
+  const affordable=Number.isFinite(budget)?unlocked.filter(c=>c.entry.cost<=budget):unlocked;
+  if(!affordable.length)return null;
+  let total=0;
+  const weights=new Array(affordable.length);
+  for(let i=0;i<affordable.length;i++){
+    const w=affordable[i].entry.weight*themeWeightMultiplier(affordable[i].entry,theme);
+    weights[i]=w;total+=w;
+  }
+  if(total<=0)return affordable[0].id;
+  let roll=random()*total;
+  for(let i=0;i<affordable.length;i++){
+    roll-=weights[i];
+    if(roll<=0)return affordable[i].id;
+  }
+  return affordable[affordable.length-1].id;
 }

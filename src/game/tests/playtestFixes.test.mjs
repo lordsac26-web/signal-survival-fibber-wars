@@ -183,7 +183,7 @@ test('live engine: a cornered Squirrel telegraphs, leaps and impacts; the blast 
 
 test('live engine: cornering Repeat Pete triggers the Client Escalation shout and an early duplicate pulse', { timeout: 180000 }, async () => {
   // Same deterministic seed the pete suite uses: Pete spawns early in wave 11.
-  const realRandom=Math.random;let seed=20292688;
+  const realRandom=Math.random;let seed=6;
   Math.random=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296};
   let h;
   try{

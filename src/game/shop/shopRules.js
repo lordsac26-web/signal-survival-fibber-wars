@@ -11,6 +11,7 @@ import { ownedMatch, withVisitDuplicate } from '@/game/shop/duplicateOffers';
 import { DEPLOYABLES } from '@/game/data/structures';
 import { TUNING } from '@/game/data/tuning';
 import { allowedWeapon, legalLoadout, rebuildStats, engineerCategory, engineerCounts, engineerWeaponCapBlocked, ENGINEER_CAPS } from '@/game/progression/runRules';
+import { deterministicWaveTheme } from '@/game/data/waveThemes';
 // Clone keeps Rare-only fresh rolls and Rare premium tune-ups (cap 3).
 // The shared combine ladder can still promote owned items above Rare.
 export const cloneOverclockCap=run=>run.character.id==='clone'?TUNING.cloneOverclockCap:TUNING.overclockRankCap;
@@ -71,11 +72,12 @@ function engineerOfferIllegal(run,item){
   return !(counts.total<ENGINEER_CAPS.total&&counts[cat]<cap);
 }
 export function enterShop(run){
-  if(run.shop?.wave===run.wave)return run;
+  const nextWaveTheme=run.nextWaveTheme || deterministicWaveTheme(run.seed,(run.wave || 1)+1,run.waveTheme || 'standard');
+  if(run.shop?.wave===run.wave)return run.nextWaveTheme===nextWaveTheme?run:{...run,nextWaveTheme};
   const old=run.shop?.offers || [],locked=run.lockedIds || [],state={sequence:run.shop?.sequence || 0};
   const fresh=Array.from({length:TUNING.shopSlots},(_,index)=>{const item=old[index];return item && locked.includes(item.id) && !(item.pattern==='turret'&&ownedTurretCount(run)&&!hasCombineTarget(run,item)) && !engineerOfferIllegal(run,item)?item:freshNonDuplicate(run,state)});
   const {offers,sequence,duplicateOffered}=withVisitDuplicate(run,fresh,state.sequence,seeded((run.seed+run.wave*3571+851)>>>0));
-  return {...run,shop:{wave:run.wave,offers,sequence,rerolls:0,duplicateOffered},lockedIds:locked.filter(id=>offers.some(o=>o?.id===id))};
+  return {...run,nextWaveTheme,shop:{wave:run.wave,offers,sequence,rerolls:0,duplicateOffered},lockedIds:locked.filter(id=>offers.some(o=>o?.id===id))};
 }
 export function swapTargets(run,item){const cat=run.character.id==='engineer'?engineerCategory(item):null;return run.weapons.filter(old=>(cat?engineerCategory(old)===cat:true)&&legalLoadout(run.character,run.weapons.map(w=>w.id===old.id?item:w)))}
 export function offerReason(run,item){

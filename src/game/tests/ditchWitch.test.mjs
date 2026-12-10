@@ -145,8 +145,8 @@ test('ditch witch state machine: alternates Blade Charge and Dig & Rock Spray, l
 
 test('ditch witch engine encounter: spawns at wave 6+, telegraphs, charges, sprays rocks, and leaves wreck on death', async () => {
   const realRandom = Math.random;
-  // At wave 6, eligible has 7 items and 'dirty' is at index 3; 3.1/7 selects 'dirty' with frac=0.1 < 0.35 -> 'ditch'
-  Math.random = () => 3.1 / 7;
+  // At wave 6 under the weighted cost table, 0.96 lands in ditch's weight slice once affordable
+  Math.random = () => 0.96;
   try {
     const enc = await startEncounter({
       width: 1280,

@@ -86,9 +86,9 @@ test('mini draw is a uniform 0.55 scale of the same strip, centered',()=>{
 });
 
 test('engine: pete spawns at wave 11, one 30s pulse, independent half-HP mini, no mini reproduction',async()=>{
-  // Deterministic seed chosen so a Pete spawns early in the wave, before the
-  // elite standoffs clog the cap, with the pulse landing inside the wave.
-  let seed=20292688;const realRandom=Math.random;
+  // Deterministic seed chosen for the weighted spawn director so an unaffixed
+  // Pete spawns early in the wave, before elite standoffs clog the cap.
+  let seed=2;const realRandom=Math.random;
   Math.random=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296};
   try{
     // Anti-camp standoff scenario: the technician camps (the camp clock arms
