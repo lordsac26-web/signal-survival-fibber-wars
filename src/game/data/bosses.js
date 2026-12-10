@@ -2,10 +2,8 @@
 // 10 waves after (see bossWave). Kept OUT of ENEMIES in combat.js so the
 // ordinary spawn pool can never pick it.
 //
-// Number rationale: enemies scale HP by (1 + 0.19 × (wave − 1)); at wave 20
-// that is ×4.61, so 520 base HP ≈ 2,397 effective HP — about 3.6× a wave-20
-// Attenuation Apparition (~669 HP), i.e. a focused 20–30s kill that cannot be
-// face-tanked (22 contact damage) and cannot be instakilled (boss flag).
+// At wave 20 the base HP curve is ×16.465. The ×1.35 elite/boss factor
+// brings it to ×22.22775, so 780 base HP gives 17,337.645 HP (about 17,338).
 // Speed 95 keeps the boss a genuine chase threat and lets it actually escape
 // between FEC casts, without outrunning any player build.
 export const SQUIRREL=Object.freeze({

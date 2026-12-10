@@ -12,4 +12,6 @@ export const signalForLevel=level=>Math.ceil(level<=5?TUNING.levelBase+level*TUN
 export const waveDuration=wave=>Math.min(90,20+(wave-1)*4);
 export const spawnInterval=wave=>Math.max(.32,.72-wave*.022);
 export const spawnDoubleChance=wave=>wave>=8?0:Math.min(.18,wave*.03);
-export const maxActiveEnemies=wave=>Math.min(14,6+Math.floor(Math.max(0,wave-1)/6));
+const enemyCapSteps=wave=>Math.floor(Math.max(0,wave-1)/6);
+export const baselineActiveEnemyCap=wave=>Math.min(14,6+enemyCapSteps(wave));
+export const maxActiveEnemies=wave=>baselineActiveEnemyCap(wave)+Math.min(4,enemyCapSteps(wave));
