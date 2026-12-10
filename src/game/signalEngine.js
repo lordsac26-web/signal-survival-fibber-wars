@@ -45,6 +45,7 @@ import { scaledEnemy, enemyDamageMultiplier } from '@/game/combat/difficulty';
 import { turretInstanceCap, structureItemCap, structureCap, turretStats, structureTurretStats, PLACE_PROXIMITY, ENGINEER_DEPLOY_CD_MULT } from '@/game/combat/deployableRules';
 import { createEncounterDirector, perimeterSpawn } from '@/game/combat/encounterDirector';
 import { createWaveDirector } from '@/game/combat/spawnDirector';
+import { createWaveStreams } from '@/game/util/seededRandom';
 import { deterministicWaveTheme } from '@/game/data/waveThemes';
 import { ELITE_AFFIXES, applyAffixes } from '@/game/data/eliteAffixes';
 import { ENEMY_COSTS } from '@/game/data/enemyCosts';
@@ -116,8 +117,13 @@ export function createSignalEngine(canvas,run,input,cb,paused={current:false},ch
  let slow=0,timeScale=1,shakeMag=0,clauseFired=false,burstCount=0,dying=0,deathDone=false;
  const duration=waveDuration(run.wave);let time=duration,signal=run.signal,earnedSignal=run.earnedSignal||0,kills=run.kills,xp=run.xp||0,levels=0,specialCooldown=run.specialCooldown||0,specialTimer=0,damageDealt=run.damageDealt||0;const killsByType={...(run.killsByType||{})};
  let healed=run.healed||0,damageTaken=run.damageTaken||0,xpEarnedWave=0;const startKills=run.kills,startEarned=run.earnedSignal||0;
- const rng=typeof run.random==='function'?run.random:()=>Math.random();
- const director=createEncounterDirector(run.wave,rng),waveDirector=createWaveDirector({wave:run.wave,theme:run.waveTheme||'standard',random:rng}),camp=createCampState(550,400);let heading=0;
+ const dailyStreams=run.daily&&typeof run.random!=='function'?createWaveStreams(run.seed,run.wave):null;
+ const rng=typeof run.random==='function'?run.random:(dailyStreams?dailyStreams.spawns:()=>Math.random());
+ const encounterRng=typeof run.random==='function'?run.random:(dailyStreams?dailyStreams.encounter:()=>Math.random());
+ const enemyAiRng=typeof run.random==='function'?run.random:(dailyStreams?dailyStreams.enemyAi:()=>Math.random());
+ const combatRng=typeof run.random==='function'?run.random:(dailyStreams?dailyStreams.combat:()=>Math.random());
+ const lootRng=typeof run.random==='function'?run.random:(dailyStreams?dailyStreams.loot:()=>Math.random());
+ const director=createEncounterDirector(run.wave,encounterRng),waveDirector=createWaveDirector({wave:run.wave,theme:run.waveTheme||'standard',random:rng}),camp=createCampState(550,400);let heading=0;
  const p={x:0,y:0,r:17,hp:run.hp,maxHp:run.maxHp,inv:0,regen:0};let hurtBoost=0,firstBlockUsed=false;const cooldowns=new Float32Array(run.weapons.length);
  let queryX=0,queryY=0,queryR=0,queryDamage=0,queryColor='#fff',queryShot=null,queryHits=0,queryStruct=null,nearestBest=null,nearestDist=0;
  let queryLimit=Infinity,queryOriginX=0,queryOriginY=0,queryArcAngle=0,queryArcHalf=Math.PI;
@@ -143,17 +149,17 @@ function spawnSplitChildren(src){
   if(child){child.hp=child.max=Math.max(1,src.max*cfg.splitHpPct);child.r=Math.max(9,Math.round(src.r*cfg.splitRadiusMult));child.splitChild=true}
  }
 }
-function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('splitting')&&!e.splitChild&&!e.boss?{kind:e.kind,x:e.x,y:e.y,max:e.max,r:e.r}:null;if(e.ditch){stepDitch(e.ditch,0,{alive:false});if(ditchArt){const w=wrecks.acquire();if(w){w.x=e.x;w.y=e.y;w.facing=e.ditch.facing;w.t=0;w.dur=DITCH.deathDuration}}}const gain=charId==='isr'?outageKillHeal(p,specialTimer,true):0;if(gain>0){healed+=gain;if(spriteState){spriteState.heal=.45;spriteState.special=specialTimer}cb.flash(`+${Number(gain.toFixed(1))} HP — OUTAGE DECLARATION`);cb.event?.({type:'outageHeal',time:duration-time,amount:gain,index:e.poolIndex})}cb.event?.({type:'ownedKill',time:duration-time,index:e.poolIndex,kind:e.kind});kills++;killsByType[e.kind]=(killsByType[e.kind]||0)+1;const cashMul=specialTimer>0&&run.character.special.id==='cash'?2:1;const d=pickups.acquire();if(d){d.x=e.x;d.y=e.y;d.value=(e.value+(Math.random()<(run.bonusSignal||0)?e.value:0))*cashMul}if((run.luck||0)&&Math.random()<run.luck*.002){const b=pickups.acquire();if(b){b.x=e.x+7;b.y=e.y+7;b.value=e.value*cashMul}}if(run.cleaningKillsHeal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+run.cleaningKillsHeal);healed+=p.hp-before}particle(e.x,e.y,e.color,lowFx?2:10);if(e.elite)addShake(5);enemies.release(e);if(splitSource)spawnSplitChildren(splitSource)}
+function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('splitting')&&!e.splitChild&&!e.boss?{kind:e.kind,x:e.x,y:e.y,max:e.max,r:e.r}:null;if(e.ditch){stepDitch(e.ditch,0,{alive:false});if(ditchArt){const w=wrecks.acquire();if(w){w.x=e.x;w.y=e.y;w.facing=e.ditch.facing;w.t=0;w.dur=DITCH.deathDuration}}}const gain=charId==='isr'?outageKillHeal(p,specialTimer,true):0;if(gain>0){healed+=gain;if(spriteState){spriteState.heal=.45;spriteState.special=specialTimer}cb.flash(`+${Number(gain.toFixed(1))} HP — OUTAGE DECLARATION`);cb.event?.({type:'outageHeal',time:duration-time,amount:gain,index:e.poolIndex})}cb.event?.({type:'ownedKill',time:duration-time,index:e.poolIndex,kind:e.kind});kills++;killsByType[e.kind]=(killsByType[e.kind]||0)+1;const cashMul=specialTimer>0&&run.character.special.id==='cash'?2:1;const d=pickups.acquire();if(d){d.x=e.x;d.y=e.y;d.value=(e.value+(lootRng()<(run.bonusSignal||0)?e.value:0))*cashMul}if((run.luck||0)&&lootRng()<run.luck*.002){const b=pickups.acquire();if(b){b.x=e.x+7;b.y=e.y+7;b.value=e.value*cashMul}}if(run.cleaningKillsHeal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+run.cleaningKillsHeal);healed+=p.hp-before}particle(e.x,e.y,e.color,lowFx?2:10);if(e.elite)addShake(5);enemies.release(e);if(splitSource)spawnSplitChildren(splitSource)}
  // STAT HOOKS: damage/attackSpeed/crit/range multiply or trigger here;
  // spliceQuality adds craftsmanship damage; cleanliness is a damage bonus vs
  // dirty impairments; instakill fails the inspection instantly; lifeSteal is
  // % of damage dealt returned as HP; knockback (item stat + crit special) shoves.
  // NOTE: hit() multiplies by run.damage — callers pass UN-multipled base damage.
- function hit(e,base,color,melee=false){if(!e.active)return;const crit=Math.random()<(run.crit||0);let amount=base*run.damage*(crit?2:1)*(1+(run.spliceQuality||0)*.004);if(e.dirty)amount*=1+(run.cleanliness||0)*.01;if(!e.boss&&Math.random()<(run.instakill||0)){amount=e.hp+(e.shield||0)+1;cb.flash('FIBBER DUMP!')}if(e.shield>0){const absorbed=Math.min(e.shield,amount);e.shield-=absorbed;const overflow=amount-absorbed;if(overflow>0)e.hp-=overflow}else e.hp-=amount;damageDealt+=amount;queryHits++;particle(e.x,e.y,color,crit?8:2);damageNumber(e.x,e.y,amount,crit);if(crit){const kb=((run.critKnockback||0)+(run.knockback||0))*(1-Math.min(1,e.knockbackResist||0));if(kb){const a=Math.atan2(e.y-p.y,e.x-p.x);e.x+=Math.cos(a)*kb*8;e.y+=Math.sin(a)*kb*8}slow=.04;addShake(3)}if(run.lifeSteal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+amount*run.lifeSteal);healed+=p.hp-before}if(e.hp<=0)kill(e)}
+ function hit(e,base,color,melee=false){if(!e.active)return;const crit=combatRng()<(run.crit||0);let amount=base*run.damage*(crit?2:1)*(1+(run.spliceQuality||0)*.004);if(e.dirty)amount*=1+(run.cleanliness||0)*.01;if(!e.boss&&combatRng()<(run.instakill||0)){amount=e.hp+(e.shield||0)+1;cb.flash('FIBBER DUMP!')}if(e.shield>0){const absorbed=Math.min(e.shield,amount);e.shield-=absorbed;const overflow=amount-absorbed;if(overflow>0)e.hp-=overflow}else e.hp-=amount;damageDealt+=amount;queryHits++;particle(e.x,e.y,color,crit?8:2);damageNumber(e.x,e.y,amount,crit);if(crit){const kb=((run.critKnockback||0)+(run.knockback||0))*(1-Math.min(1,e.knockbackResist||0));if(kb){const a=Math.atan2(e.y-p.y,e.x-p.x);e.x+=Math.cos(a)*kb*8;e.y+=Math.sin(a)*kb*8}slow=.04;addShake(3)}if(run.lifeSteal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+amount*run.lifeSteal);healed+=p.hp-before}if(e.hp<=0)kill(e)}
  // Shared player-damage path: contact and the boss's FEC pellets both funnel
  // through armor, dodge, signalStrength and the hurt flash.
  function clearOutage(){specialTimer=0;if(spriteState){spriteState.special=0;spriteState.heal=0}}
- function damagePlayer(dmg){if(Math.random()<=Math.min(TUNING.dodgeCap,run.dodge||0))return;const amount=Math.max(Math.ceil(dmg*.25),Math.max(2,dmg-run.armor*1.5))*(1-Math.min(.4,(run.signalStrength||0)*.003));p.hp-=amount;if(charId==='isr'&&p.hp<=0)clearOutage();if(spriteState)spriteState.hurt=.18;damageTaken+=amount;if(run.hitSpeedBoost)hurtBoost=2;sfx('hit');particle(p.x,p.y,'#fff',12);addShake(4)}
+ function damagePlayer(dmg){if(combatRng()<=Math.min(TUNING.dodgeCap,run.dodge||0))return;const amount=Math.max(Math.ceil(dmg*.25),Math.max(2,dmg-run.armor*1.5))*(1-Math.min(.4,(run.signalStrength||0)*.003));p.hp-=amount;if(charId==='isr'&&p.hp<=0)clearOutage();if(spriteState)spriteState.hurt=.18;damageTaken+=amount;if(run.hitSpeedBoost)hurtBoost=2;sfx('hit');particle(p.x,p.y,'#fff',12);addShake(4)}
  function areaVisitor(e){if(e.active && areaCanHit(e,queryX,queryY,queryR,queryArcAngle,queryArcHalf) && (queryLimit===Infinity || withinReach(e.x,e.y,queryOriginX,queryOriginY,queryLimit)))hit(e,queryDamage,queryColor,true)}
  // KNOWLEDGE DUMP split-burst visitors: one pass counts, the second applies the
  // per-enemy share (bosses take half) plus a white hit-flash so coverage reads.
@@ -174,12 +180,12 @@ function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('spli
  applyAffixes(e,request.affixes||[]);
  const kindCap=request.ignoreKindCap?Infinity:(ENEMY_COSTS[e.kind]?.maxActive??Infinity);
  if(Number.isFinite(kindCap)){let live=0;for(const o of enemies.items)if(o!==e&&o.active&&o.kind===e.kind)live++;if(live>=kindCap){enemies.release(e);return}}
- if(e.kind==='ditch'){e.ditch=createDitchState(rng);e.art=ditchArt}
+ if(e.kind==='ditch'){e.ditch=createDitchState(enemyAiRng);e.art=ditchArt}
  if(e.kind==='attenuation'){e.caster=createConeState(APPARITION);e.art=apparitionArt}
  if(e.kind==='crosstalk'){e.critter=createCritterState();e.art=critterArt}
- if(e.kind==='jitter'&&jitterArt){e.art=jitterArt;e.jit=createJitterState(rng)}
+ if(e.kind==='jitter'&&jitterArt){e.art=jitterArt;e.jit=createJitterState(enemyAiRng)}
  if(e.kind==='lag'&&lagArt){e.art=lagArt;e.anim=createLagAnimation()}if(e.kind==='dirty'&&blobArtDef){e.art=blobArtDef;e.anim=createTechAnimation();e.anim.special=.5}
- if(e.kind==='packet'&&puddingArt){e.art=puddingArt;e.anim=createPuddingAnimation();e.pud=initPuddingState()}
+ if(e.kind==='packet'&&puddingArt){e.art=puddingArt;e.anim=createPuddingAnimation();e.pud=initPuddingState(enemyAiRng)}
  // REPEAT PETE: the original carries a 30s clone-pulse clock; the mini is a
  // fully independent entity (no clock, never reproduces). Drawn from the same
  // processed strip set, minis scaled down at draw time.
@@ -187,11 +193,11 @@ function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('spli
  if((e.kind==='pete'||e.kind==='peteMini')&&petArt){e.art=petArt;e.anim=createTechAnimation()}
   // MACROBEND BEAST: chase state machine + animation; the cast ring spawns
   // from the stepBend 'fire' action inside the enemy loop.
-  if(e.kind==='bend'&&bendArt){e.art=bendArt;e.anim=createBendAnimation();e.mac=createBendState(rng)}
+  if(e.kind==='bend'&&bendArt){e.art=bendArt;e.anim=createBendAnimation();e.mac=createBendState(enemyAiRng)}
   if(e.elite&&!e.caster&&!e.ditch){e.campConfig={...CAMP_ATTACK,damage:e.damage};e.campCast=createConeState(e.campConfig)}
   cb.event?.({type:'enemySpawn',kind:e.kind,time:duration-time,tag:request.tag||'ordinary',edge:request.edge,x:e.x,y:e.y,hp:e.hp,damage:e.damage,active:activeFoeCount(),forced:!!force,affixes:e.affixes});return e;}
  function spawnPeteMini(src){if(activeFoeCount()>=maxActiveEnemies(run.wave))return;const m=enemies.acquire();if(!m)return;const base=ENEMIES.peteMini;
-  m.kind='peteMini';m.x=clamp(src.x+(Math.random()<.5?-1:1)*26,20,W-20);m.y=clamp(src.y+(Math.random()<.5?-1:1)*26,20,H-20);
+  m.kind='peteMini';m.x=clamp(src.x+(rng()<.5?-1:1)*26,20,W-20);m.y=clamp(src.y+(rng()<.5?-1:1)*26,20,H-20);
   Object.assign(m,scaledEnemy(base,run.wave,false));m.r=base.r;
   m.color=base.color;m.elite=false;m.dirty=false;m.sound=base.sound;m.lastShot=-1;m.sprite=enemySprite(m.kind,base);
   m.art=null;m.anim=null;m.pud=null;m.sq=null;m.jit=null;m.mac=null;m.critter=null;m.caster=null;m.campCast=null;m.boss=false;m.cloneT=0;m.pin=null;m.shoutT=0;m.shoutCd=0;m.novaT=0;m.novaCd=0;
@@ -203,8 +209,8 @@ function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('spli
  function spawnRouter(){if(!routerArt)return;const e=enemies.acquire();if(!e)return;const b=ROUS,m=60;
   Object.assign(e,{kind:b.id,x:clamp(p.x+viewW*.35,camX+m,camX+viewW-m),y:clamp(p.y-viewH*.3,camY+100,camY+viewH-16),...scaledEnemy(b,run.wave,true),r:b.r,color:b.color,elite:true,boss:true,dirty:false,sound:'boss',lastShot:-1,sprite:null,art:routerArt,anim:null,pud:null,sq:null,jit:null,mac:null,critter:null,campCast:null,caster:createConeState(ROUTER_ATTACK),pin:createPinState(),novaT:0,novaCd:4,shoutT:0,shoutCd:0});cb.flash(b.intro);cb.event?.({type:'bossSpawn',kind:b.id,time:duration-time});addShake(6)}
  function spawnBoss(){if(bossKind(run.wave)==='rous'){spawnRouter();return}if(!sqArt||!SQUIRREL)return;const e=enemies.acquire();if(!e)return;
-  const edge=(Math.random()*4)|0,pad=60;e.kind=SQUIRREL.id;
-  e.x=edge===1?camX+viewW+pad:edge===3?camX-pad:camX+Math.random()*viewW;e.y=edge===0?camY-pad:edge===2?camY+viewH+pad:camY+Math.random()*viewH;
+  const edge=(rng()*4)|0,pad=60;e.kind=SQUIRREL.id;
+  e.x=edge===1?camX+viewW+pad:edge===3?camX-pad:camX+rng()*viewW;e.y=edge===0?camY-pad:edge===2?camY+viewH+pad:camY+rng()*viewH;
   Object.assign(e,scaledEnemy(SQUIRREL,run.wave,true));e.r=SQUIRREL.r;e.campConfig={...CAMP_ATTACK,damage:e.damage};e.campCast=createConeState(e.campConfig);e.color=SQUIRREL.color;e.elite=true;e.boss=true;e.dirty=false;e.sound='boss';e.lastShot=-1;e.sprite=null;e.art=null;e.anim=null;e.pud=null;e.jit=null;e.mac=null;e.critter=null;e.caster=null;
   e.sq={...createSquirrelAnimation(),art:sqArt,phase:1,castCd:2,wind:0,cast:0,aim:0,pounceCd:4,pounceT:0,leapT:0,leapA:0,leapSpd:0,recover:0};e.pin=createPinState();e.shoutT=0;e.shoutCd=0;e.novaT=0;e.novaCd=0;
   cb.flash(SQUIRREL.intro);addShake(6)}
@@ -276,7 +282,7 @@ function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('spli
  function deployTurret(w){const cfg=w.turret;
   let count=0;for(let i=0;i<turrets.items.length;i++){const t=turrets.items[i];if(t.active&&t.wid===w.id)count++}
   if(count>=turretInstanceCap(run))return; // silently at cap — HUD shows the live turrets
-  const t=turrets.acquire();if(!t)return;const a=Math.random()*6.28;
+  const t=turrets.acquire();if(!t)return;const a=combatRng()*6.28;
   t.wid=w.id;t.mode=cfg.mode;t.color=w.color;t.born=0;t.inv=0;t.r=13;
   t.x=clamp(p.x+Math.cos(a)*26,20,W-20);t.y=clamp(p.y+Math.sin(a)*26,20,H-20);
   t.life=t.maxLife=cfg.life+(run.engineering||0)*.04;
@@ -338,7 +344,7 @@ function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('spli
   const s=structures.acquire();if(!s){cb.flash('PERMIT LIMIT');return}
   s.active=true;s.type=item.structure;s.x=clamp(p.x,30,W-30);s.y=clamp(p.y,30,H-30);
   s.born=0;s.life=s.maxLife=def.life+(run.engineering||0)*.06;s.r=def.r;
-  s.stats=def;s.power=Math.min(item.stacks||1,TUNING.deployRankCap);s.rearm=0;s.fireCd=.3;s.lookA=Math.random()*6.28;s.uses=def.uses||0;
+  s.stats=def;s.power=Math.min(item.stacks||1,TUNING.deployRankCap);s.rearm=0;s.fireCd=.3;s.lookA=combatRng()*6.28;s.uses=def.uses||0;
   deployCds[item.structure]=deployCdMax(item,def);
   sfx('deploy');particle(p.x,p.y,'#d6d3d1',lowFx?3:8);cb.flash(`${def.name.toUpperCase()} DEPLOYED`)}
  function novaSparks(x,y){const count=lowFx?4:8;for(let i=0;i<count;i++){const q=particles.acquire();if(!q)break;const a=i*Math.PI*2/count;Object.assign(q,{x:x+Math.cos(a)*JITTER.radius*.9,y:y+Math.sin(a)*JITTER.radius*.9,vx:0,vy:0,life:.2,color:'#67e8f9'})}}
@@ -382,7 +388,7 @@ function kill(e){if(!e.active)return;const splitSource=e.affixes?.includes('spli
  // Single completion funnel (wave clear or player defeat): harvest, the
  // solo checkpoint payload, and the meeting/lure cleanup all run exactly
  // once — the death-sequence hold calls the same complete(false).
- function complete(won){if(deathDone)return;deathDone=true;meeting.active=false;const harvest=won?Math.round(run.harvesting||0):0;signal+=harvest;earnedSignal+=harvest;const nextWaveTheme=won?deterministicWaveTheme(run.seed,run.wave+1,run.waveTheme||'standard'):run.nextWaveTheme;sfx(won?'clear':'death');cancelAnimationFrame(raf);cb.finish({...run,nextWaveTheme,hp:Math.max(0,p.hp),signal,earnedSignal,kills,xp,pendingLevels:levels,specialProgress:0,specialUnlocked:true,specialCooldown,deployCds:{...deployCds},won,damageDealt:Math.round(damageDealt),healed:Math.round(healed),damageTaken:Math.round(damageTaken),killsByType,lastWaveMetrics:{duration:duration-Math.max(0,time),kills:kills-startKills,earnedSignal:earnedSignal-startEarned,xpEarned:+xpEarnedWave.toFixed(2),levelsGained:levels}})}
+ function complete(won){if(deathDone)return;deathDone=true;meeting.active=false;const harvest=won?Math.round(run.harvesting||0):0;signal+=harvest;earnedSignal+=harvest;const nextWaveTheme=won?deterministicWaveTheme(run.seed,run.wave+1,run.waveTheme||'standard'):run.nextWaveTheme;const waveElapsed=Math.max(0,duration-Math.max(0,time));sfx(won?'clear':'death');cancelAnimationFrame(raf);cb.finish({...run,nextWaveTheme,runDurationSec:(run.runDurationSec||0)+waveElapsed,hp:Math.max(0,p.hp),signal,earnedSignal,kills,xp,pendingLevels:levels,specialProgress:0,specialUnlocked:true,specialCooldown,deployCds:{...deployCds},won,damageDealt:Math.round(damageDealt),healed:Math.round(healed),damageTaken:Math.round(damageTaken),killsByType,lastWaveMetrics:{duration:waveElapsed,kills:kills-startKills,earnedSignal:earnedSignal-startEarned,xpEarned:+xpEarnedWave.toFixed(2),levelsGained:levels}})}
  function fixedUpdate(dt){
   const oldX=p.x,oldY=p.y;
   if(run.coopAuthoritative){

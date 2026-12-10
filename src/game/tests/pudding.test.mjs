@@ -67,7 +67,7 @@ test('Packet-Loss Pudding keeps its identity/stats and joins the ordinary spawn 
   assert.deepEqual({...ENEMIES.packet,flavor:undefined,counter:undefined},{name:'Packet-Loss Pudding',color:'#fb7185',hp:44,speed:44,damage:16,r:18,value:3,eyes:2,sound:'packet',flavor:undefined,counter:undefined});
   assert(!('pattern' in ENEMIES.packet));assert(!('projectile' in ENEMIES.packet)); // melee contact + puddle only
   const engine=read('game/signalEngine.js');
-  assert.match(engine,/if\(e\.kind==='packet'&&puddingArt\)\{e\.art=puddingArt;e\.anim=createPuddingAnimation\(\);e\.pud=initPuddingState\(\)\}/);
+  assert.match(engine,/if\(e\.kind==='packet'&&puddingArt\)\{e\.art=puddingArt;e\.anim=createPuddingAnimation\(\);e\.pud=initPuddingState\(enemyAiRng\)\}/);
   assert.match(engine,/for\(let i=0;i<puddles\.items\.length;i\+\+\)/); // own bounded pool, not the enemy pool
   // hazards never count against the enemy cap and puddles spawn from the cast state machine only
   assert.match(engine,/spawnPuddle\(e\.pud\.dropX,e\.pud\.dropY\)/);

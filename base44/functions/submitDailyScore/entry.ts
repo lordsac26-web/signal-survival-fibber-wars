@@ -1,0 +1,139 @@
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import {
+  computeDailyScore,
+  evaluateDailySubmission,
+  isValidSubmittedDayKey
+} from '../../shared/dailyScoring.ts';
+
+function sanitizeDisplayName(user) {
+  const raw = String(user?.full_name || user?.email?.split('@')[0] || 'Technician').trim();
+  const cleaned = raw.replace(/\s+/g, ' ').slice(0, 40);
+  return cleaned || 'Technician';
+}
+
+export default async function(req) {
+  try {
+    const base44 = createClientFromRequest(req);
+    const user = await base44.auth.me().catch(e => (e?.status === 401 ? null : Promise.reject(e)));
+    if (!user) {
+      return Response.json({ error: 'Sign in required to submit a ranked daily score.' }, { status: 401 });
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const now = new Date();
+    const dayKey = typeof body?.dayKey === 'string' ? body.dayKey.trim() : '';
+    if (!isValidSubmittedDayKey(dayKey, now)) {
+      return Response.json({ error: 'Invalid or expired UTC dayKey.' }, { status: 400 });
+    }
+
+    const characterId = typeof body?.characterId === 'string' ? body.characterId.trim() : '';
+    const waveReached = Number(body?.waveReached);
+    const kills = Number(body?.kills);
+    const runDurationSec = Number(body?.runDurationSec);
+
+    if (
+      !characterId ||
+      !Number.isInteger(waveReached) ||
+      waveReached < 1 ||
+      !Number.isInteger(kills) ||
+      kills < 0 ||
+      !Number.isFinite(runDurationSec) ||
+      runDurationSec < 0
+    ) {
+      return Response.json({ error: 'Invalid run telemetry fields.' }, { status: 400 });
+    }
+
+    const userId = String(user.id);
+    const existing = await base44.asServiceRole.entities.DailyScore.filter({ dayKey, userId });
+    if (Array.isArray(existing) && existing.length > 0) {
+      return Response.json(
+        {
+          error: 'Ranked daily score already submitted for this UTC day.',
+          duplicate: true,
+          existing: {
+            dayKey: existing[0].dayKey,
+            score: existing[0].score,
+            waveReached: existing[0].waveReached,
+            kills: existing[0].kills,
+            runDurationSec: existing[0].runDurationSec,
+            submittedAt: existing[0].submittedAt,
+            flagged: Boolean(existing[0].flagged)
+          }
+        },
+        { status: 409 }
+      );
+    }
+
+    const roundedDuration = Math.max(0, Math.round(runDurationSec));
+    const score = computeDailyScore({ waveReached, kills, runDurationSec: roundedDuration });
+    const sanity = evaluateDailySubmission({
+      dayKey,
+      characterId,
+      waveReached,
+      kills,
+      runDurationSec: roundedDuration
+    });
+
+    const record = await base44.asServiceRole.entities.DailyScore.create({
+      dayKey,
+      userId,
+      displayName: sanitizeDisplayName(user),
+      characterId,
+      waveReached,
+      kills,
+      score,
+      runDurationSec: roundedDuration,
+      submittedAt: now.toISOString(),
+      flagged: sanity.flagged
+    });
+
+    // Race-condition guard: if two concurrent requests inserted rows for the
+    // same (dayKey, userId), keep only the earliest row and remove the extra.
+    const allForUser = await base44.asServiceRole.entities.DailyScore.filter({ dayKey, userId });
+    if (Array.isArray(allForUser) && allForUser.length > 1) {
+      const sorted = [...allForUser].sort(
+        (a, b) =>
+          String(a.submittedAt || '').localeCompare(String(b.submittedAt || '')) ||
+          String(a.id || '').localeCompare(String(b.id || ''))
+      );
+      const canonical = sorted[0];
+      if (canonical && canonical.id !== record.id) {
+        await base44.asServiceRole.entities.DailyScore.delete(record.id).catch(() => {});
+        return Response.json(
+          {
+            error: 'Ranked daily score already submitted for this UTC day.',
+            duplicate: true,
+            existing: {
+              dayKey: canonical.dayKey,
+              score: canonical.score,
+              waveReached: canonical.waveReached,
+              kills: canonical.kills,
+              runDurationSec: canonical.runDurationSec,
+              submittedAt: canonical.submittedAt,
+              flagged: Boolean(canonical.flagged)
+            }
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    return Response.json({
+      ok: true,
+      flagged: sanity.flagged,
+      entry: {
+        dayKey: record.dayKey,
+        displayName: record.displayName,
+        characterId: record.characterId,
+        waveReached: record.waveReached,
+        kills: record.kills,
+        score: record.score,
+        runDurationSec: record.runDurationSec,
+        submittedAt: record.submittedAt,
+        flagged: Boolean(record.flagged)
+      }
+    });
+  } catch (error) {
+    return Response.json({ error: error?.message || 'Failed to submit daily score.' }, { status: 500 });
+  }
+}

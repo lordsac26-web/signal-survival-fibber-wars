@@ -1,0 +1,77 @@
+{
+  "name": "DailyScore",
+  "type": "object",
+  "properties": {
+    "dayKey": {
+      "type": "string",
+      "description": "UTC date key in YYYYMMDD format"
+    },
+    "userId": {
+      "type": "string",
+      "description": "Authenticated user ID from auth context"
+    },
+    "displayName": {
+      "type": "string",
+      "description": "Player display name shown on the daily leaderboard"
+    },
+    "characterId": {
+      "type": "string",
+      "description": "Daily technician character ID"
+    },
+    "waveReached": {
+      "type": "number",
+      "description": "Highest wave reached during the daily run"
+    },
+    "kills": {
+      "type": "number",
+      "description": "Total impairments repaired during the daily run"
+    },
+    "score": {
+      "type": "number",
+      "description": "Server-recomputed daily score"
+    },
+    "runDurationSec": {
+      "type": "number",
+      "description": "Total combat survival seconds across the run"
+    },
+    "submittedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO timestamp when the score was recorded"
+    },
+    "flagged": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when server sanity checks flag the submission; excluded from public leaderboard"
+    }
+  },
+  "required": [
+    "dayKey",
+    "userId",
+    "displayName",
+    "characterId",
+    "waveReached",
+    "kills",
+    "score",
+    "runDurationSec",
+    "submittedAt"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
