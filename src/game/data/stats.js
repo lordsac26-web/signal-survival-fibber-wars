@@ -63,30 +63,44 @@ export function statBreakdown(run, key) {
   for (const it of [...(run.weapons || []),...(run.items || []),...(run.statMods || [])]) for (const m of it.mods || []) if (m.stat === key) items += m.value;
   const pct = info.kind === 'multiplier' || info.kind === 'percent';
   const capped = (key === 'dodge' && base + items > .5) ? ' • capped at 50%' : (key === 'crit' && base + items > 1) ? ' • capped at 100%' : '';
+  const speedRatio = run.speed / (base || 1) - 1;
+  const signed = (kind, val) => `${val >= 0 ? '+ ' : '− '}${formatStat(kind, Math.abs(val))}`;
   return {
     items,
     text: key === 'speed'
-      ? `${formatStat('velocity',base)} base + ${formatStat('percent',run.speed / (base || 1) - 1)} gear`
+      ? `${formatStat('velocity',base)} base ${signed('percent', speedRatio)} gear`
       : pct
-        ? `${formatStat('percent',base)} base + ${formatStat('percent',items)} inventory${capped}`
-        : `${formatStat('flat',base)} base + ${formatStat('flat',items)} inventory`
+        ? `${formatStat('percent',base)} base ${signed('percent', items)} inventory${capped}`
+        : `${formatStat('flat',base)} base ${signed('flat', items)} inventory`
   };
 }
 
 // Explicit, colorable stat deltas for shop and level-up cards
-// (green "+3 Armor" / red "−5% Speed"). Repeated rolls of the same stat are
-// merged into one chip.
+// (green "+3 Jacket Protection" / red "−3% Move Speed"). Upsides and drawbacks
+// stay separate and upsides sort before drawbacks so tradeoffs scan cleanly.
 export function itemDeltas(item) {
-  const agg = {};
-  for (const m of item.mods || []) agg[m.stat] = (agg[m.stat] || 0) + m.value;
-  return Object.entries(agg).map(([stat, value]) => {
-    const info = STAT_INFO[stat] || { label: stat, kind: 'flat' };
-    const pct = info.kind === 'multiplier' || info.kind === 'percent' || info.kind === 'velocity';
-    const num = pct ? +(Math.abs(value) * 100).toFixed(2) : +Math.abs(value).toFixed(2);
-    return {
-      stat,
-      positive: value >= 0,
-      text: `${value >= 0 ? '+' : '−'}${num}${pct ? '%' : ''} ${info.label}`
-    };
-  });
+  const buckets = new Map();
+  for (const m of item.mods || []) {
+    const isDrawback = Boolean(m.drawback) || m.value < 0;
+    const key = `${m.stat}:${isDrawback ? 'd' : 'u'}`;
+    const prev = buckets.get(key) || { key, stat: m.stat, value: 0, drawback: isDrawback };
+    prev.value += m.value;
+    prev.drawback = prev.drawback || isDrawback;
+    buckets.set(key, prev);
+  }
+  return [...buckets.values()]
+    .sort((a, b) => Number(a.drawback) - Number(b.drawback))
+    .map(({ key, stat, value, drawback }) => {
+      const info = STAT_INFO[stat] || { label: stat, kind: 'flat' };
+      const pct = info.kind === 'multiplier' || info.kind === 'percent' || info.kind === 'velocity';
+      const num = pct ? +(Math.abs(value) * 100).toFixed(2) : +Math.abs(value).toFixed(2);
+      const positive = value >= 0 && !drawback;
+      return {
+        key,
+        stat,
+        positive,
+        drawback: !positive,
+        text: `${positive ? '+' : '−'}${num}${pct ? '%' : ''} ${info.label}`
+      };
+    });
 }

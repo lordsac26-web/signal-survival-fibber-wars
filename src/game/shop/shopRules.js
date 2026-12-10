@@ -43,7 +43,7 @@ function freshOffer(run,sequence){
     const passivePool=passivePoolFor(run.character.id);
     const weakerFamily=run.weapons.filter(w=>w.slotType==='melee').length>run.weapons.filter(w=>w.slotType==='ranged').length?'ranged':'melee';
     const synergy=run.character.id==='veteran'?pool.concat(pool.filter(a=>(['melee','chain','nova','orbiting'].includes(a[2])?'melee':'ranged')===weakerFamily)):pool;
-    item=r()<.55?gen.weapon(run.luck,synergy):gen.passive(run.luck,passivePool);
+    item=r()<.55?gen.weapon(run.luck,synergy):gen.catalogPassive(run.luck,passivePool);
   }
   return {...priceOffer(item,run.wave),id:`${run.runId}:offer:${run.wave}:${sequence}:${item.id}`};
 }

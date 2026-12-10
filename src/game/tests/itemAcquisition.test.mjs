@@ -10,6 +10,7 @@ import { upgradeChoices, pickUpgrade } from '@/game/progression/upgradeRules';
 import { enterShop, shopTransaction, offerReason } from '@/game/shop/shopRules';
 import { ownedMatch } from '@/game/shop/duplicateOffers';
 import { guideEntries } from '@/game/data/reference';
+import { PASSIVE_CATALOG } from '@/game/data/passiveCatalog';
 const run=()=>({...createRun(characterById('nomad'),false,42,'combine-run'),signal:1000000});
 const tool=(id='owned',tier='common',index=4)=>({...createGenerator(19).weapon(0,[WEAPON_ARCHETYPES[index]],tier),id,cost:50});
 const shop=(r,item)=>({...r,shop:{wave:r.wave,offers:[item,null,null,null],rerolls:0,sequence:1}});
@@ -74,7 +75,7 @@ test('combining replaces old additive and multiplicative bonuses without double 
   const restored=normalizeRun(JSON.parse(JSON.stringify(next)));assert.equal(restored.damage,next.damage);assert.equal(restored.speed,next.speed);
 });
 test('Field Guide covers every weapon/passive/deployable with the same previewable item contract',()=>{
-  const entries=guideEntries();assert.equal(entries.Tools.length,20);assert.equal(entries.Passives.length,35);assert.equal(entries.Deployables.length,5);
+  const entries=guideEntries();assert.equal(entries.Tools.length,20);assert.equal(entries.Passives.length,PASSIVE_CATALOG.length);assert.equal(entries.Deployables.length,5);
   assert(entries.Rarity.some(e=>e.title==='Basic'));assert(entries.Rarity.some(e=>e.title==='Overclocked'));
   for(const item of [...entries.Tools,...entries.Passives,...entries.Deployables]){assert(item.item);assert.equal(item.item.rarity,'common');assert.match(combineStatus({},item.item),/1\/2/)}
 });

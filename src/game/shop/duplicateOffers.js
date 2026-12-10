@@ -1,5 +1,5 @@
 import { createGenerator, WEAPON_ARCHETYPES } from '@/game/data/generation';
-import { passivePoolFor } from '@/game/shop/rollPools';
+import { passiveById } from '@/game/data/passiveCatalog';
 import { nextTier, tierId, canCombine, itemIdentity } from '@/game/items/tiers';
 import { scaleItem } from '@/game/items/itemScaling';
 import { allowedWeapon } from '@/game/progression/runRules';
@@ -15,7 +15,8 @@ export function withVisitDuplicate(run,offers,sequence,random){
   let item;
   if(source.baseId)item=gen.weapon(run.luck,WEAPON_ARCHETYPES.filter(a=>a[0]===source.baseId),rarity);
   else if(source.deploy)item=scaleItem({...source,id:`duplicate-deploy-${sequence}`,baseCost:source.baseCost || 80},rarity);
-  else item=gen.passive(run.luck,passivePoolFor(run.character.id),rarity,source.name);
+  else if(source.catalogId && passiveById(source.catalogId))item=gen.catalogPassive(run.luck,undefined,rarity,source.catalogId);
+  else item=gen.passive(run.luck,undefined,rarity,source.name);
   // A duplicate is new loot, not a clone of an installed future module.
   item={...item,module:null,id:`${run.runId}:duplicate:${run.wave}:${++sequence}`,duplicateOffer:true};
   const next=[...offers];next[slot]=priceOffer(item,run.wave);

@@ -54,12 +54,28 @@ export function normalizeWeapon(w, index = 0, rankCap = TUNING.overclockRankCap)
   const obj = typeof w === 'string' ? {...WEAPONS[w],baseId:w} : {...w};
   return normalizeItem({...obj,id:obj.id || `legacy-tool-${index}-${obj.baseId}`,slotType:weaponSlot(obj),rarity:obj.rarity || 'common',mods:obj.mods || [],overclockRank:Math.min(rankCap,obj.overclockRank || 0)});
 }
+// Safety floors after all positive/negative modifiers so stacked drawbacks can
+// never divide by zero, invert movement/range, or zero-out max HP.
+export const STAT_FLOORS = Object.freeze({
+  damage: 0.25,
+  attackSpeed: 0.25,
+  speed: 60,
+  range: 0.35,
+  maxHp: 20,
+  armor: -5
+});
 export function rebuildStats(run) {
   let next = {...run,...run.character.stats,cleaningKillsHeal:0,bonusSignal:0,hitSpeedBoost:0,critKnockback:0,turretQuality:0,firstHitBlocked:0,spliceExplosion:0};
   for (const item of [...run.weapons,...run.items]) next = applyMods(next,item);
   // statMods: upgrades applied outside the inventory (the Field Engineer's
   // full-budget level-ups) — folded in on every rebuild like held items.
   for (const item of run.statMods || []) next = applyMods(next,item);
+  next.damage = Math.max(STAT_FLOORS.damage, next.damage);
+  next.attackSpeed = Math.max(STAT_FLOORS.attackSpeed, next.attackSpeed);
+  next.speed = Math.max(STAT_FLOORS.speed, next.speed);
+  next.range = Math.max(STAT_FLOORS.range, next.range);
+  next.maxHp = Math.max(STAT_FLOORS.maxHp, next.maxHp);
+  next.armor = Math.max(STAT_FLOORS.armor, next.armor);
   next.hp = Math.min(next.maxHp,Math.max(0,run.hp));
   next.dodge = Math.min(TUNING.dodgeCap,Math.max(0,next.dodge));
   next.crit = Math.min(TUNING.critCap,Math.max(0,next.crit));

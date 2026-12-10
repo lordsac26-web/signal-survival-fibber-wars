@@ -2,6 +2,7 @@ import { DEPLOYABLES } from '@/game/data/structures';
 import { TUNING } from '@/game/data/tuning';
 import { TIERS, tierId, tierInfo, tierPrice } from '@/game/items/tiers';
 import { scaleItem } from '@/game/items/itemScaling';
+import { PASSIVE_CATALOG, passiveById } from '@/game/data/passiveCatalog';
 
 export const WEAPON_ARCHETYPES=[
 ['cleaver','Fiber Cleaver','melee','#fde047',24,.7,92,'✂'],['splicer','Fusion Splicer','nova','#c084fc',31,.92,120,'⚡'],['otdr','OTDR','pierce','#22d3ee',34,1.25,520,'⌁'],['vfl','Visual Fault Locator','beam','#ef4444',9,.28,390,'↗'],['power','Optical Power Meter','projectile','#38bdf8',22,.8,330,'▣'],['stripper','Fiber Stripper','projectile','#fb923c',8,.22,145,'≋'],['cleaner','One-Click Cleaner','cone','#34d399',15,.72,155,'◉'],['cutters','Kevlar Cutters','melee','#f472b6',42,1.05,105,'✕'],['tray','Splice Tray Sentry','turret','#f59e0b',13,3.2,300,'▤',{life:6,cap:3,fire:.45,mode:'pellet'}],['closure','Closure Cannon','turret','#f97316',46,4.5,420,'◎',{life:7,cap:2,fire:1.5,mode:'mortar'}],['cable','Launch Cable Nest','turret','#22d3ee',26,3.8,520,'⌇',{life:8,cap:2,fire:1,mode:'pulse'}],['fanout','Fan-Out Splitter','turret','#a3e635',9,3.4,230,'≡',{life:5,cap:3,fire:1.15,mode:'spread'}],['jumper','Patch Cord Whip','chain','#a3e635',18,1.6,210,'∿'],['midspan','Midspan Access Tool','pierce','#fb7185',29,.9,280,'⌇'],['blaster','Buffer Tube Blaster','cone','#60a5fa',17,.48,230,'◖'],['deadzone','Dead Zone Eliminator','beamSweep','#e879f9',25,.7,360,'⌁'],['switch','Optical Switch Snapper','chain','#2dd4bf',21,1.7,260,'⌘'],['bell','Fairy Bell','orbiting','#f9a8d4',16,.42,170,'♢'],['rocket','Loose-Tube Launcher','thrown','#f97316',38,1.4,350,'◉'],['dowel','Loader-Dowel','projectile','#a8a29e',48,1.6,300,'▮']
@@ -39,12 +40,19 @@ export function createGenerator(seed,wave=1,cap=null){
       const rar=forcedRarity?tierId(forcedRarity):rarity(r,luck,wave,cap),m=mods(r,rar,pool,wave);
       return scaleItem({id:`p-${(r()*1e9)|0}`,name:forcedName || one(PASSIVE_ITEM_TABLE,r),icon:'◆',rarity:rar,baseStats:{mods:m},special:r()<.28?one(SPECIAL_EFFECTS,r):null,baseCost:24,cost:rar==='overclocked'?0:tierPrice(24,rar)},rar);
     },
+    catalogPassive(luck=0,pool=PASSIVE_CATALOG,forcedRarity=null,forcedId=null){
+      const entry=forcedId?passiveById(forcedId):one(pool && pool.length ? pool : PASSIVE_CATALOG,r);
+      if(!entry)throw new Error(`Unknown catalog passive: ${forcedId}`);
+      const rar=forcedRarity?tierId(forcedRarity):rarity(r,luck,wave,cap);
+      const baseMods=entry.mods.map(m=>({...m}));
+      return scaleItem({id:`p-${(r()*1e9)|0}`,catalogId:entry.id,name:entry.name,icon:entry.icon || '◆',tags:[...entry.tags],buildDefining:!!entry.buildDefining,desc:entry.desc,rarity:rar,baseStats:{mods:baseMods},special:entry.special || null,baseCost:entry.baseCost,cost:rar==='overclocked'?0:tierPrice(entry.baseCost,rar)},rar);
+    },
     deployable(luck=0){
       const d=one(DEPLOYABLES,r),rar=rarity(r,luck,wave,cap);
       return scaleItem({...d,id:`d-${(r()*1e9)|0}`,deployId:d.id,deploy:true,rarity:rar,baseStats:{mods:[]},baseCost:TUNING.deployBasePrice,cost:tierPrice(TUNING.deployBasePrice,rar)},rar);
     }
   };
 }
-export function applyMods(run,item){const n={...run};for(const m of item.mods||[]){if(['damage','attackSpeed','range'].includes(m.stat))n[m.stat]+=m.value;else if(m.stat==='speed')n.speed*=1+m.value;else if(['crit','dodge','lifeSteal'].includes(m.stat))n[m.stat]=(n[m.stat]||0)+m.value;else n[m.stat]=(n[m.stat]||0)+m.value}const special={
+export function applyMods(run,item){const n={...run};for(const m of item.mods||[]){if(['damage','attackSpeed','range'].includes(m.stat))n[m.stat]+=m.value;else if(m.stat==='speed')n.speed*=Math.max(.1,1+m.value);else if(['crit','dodge','lifeSteal'].includes(m.stat))n[m.stat]=(n[m.stat]||0)+m.value;else n[m.stat]=(n[m.stat]||0)+m.value}const special={
 'Repairs restore Jacket Integrity':['cleaningKillsHeal',2],'Cleaning kills restore Jacket Integrity':['cleaningKillsHeal',2],'Enemies occasionally drop bonus Signal':['bonusSignal',.15],'Gain a brief speed boost when hit':['hitSpeedBoost',1],'Critical hits knock impairments backward':['critKnockback',3],'Turrets inherit extra Splice Quality':['turretQuality',5],'First hit each wave is politely declined':['firstHitBlocked',1]};if(special[item.special]){const[k,v]=special[item.special];n[k]=(n[k]||0)+v*(['firstHitBlocked','hitSpeedBoost'].includes(k)?1:(item.specialPower || 1))}if(n.hp>n.maxHp)n.hp=n.maxHp;return n}
 export const dailySeed=()=>{const d=new Date();return Number(`${d.getUTCFullYear()}${String(d.getUTCMonth()+1).padStart(2,'0')}${String(d.getUTCDate()).padStart(2,'0')}`)};

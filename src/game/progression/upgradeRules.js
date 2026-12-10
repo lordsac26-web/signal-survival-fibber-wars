@@ -21,7 +21,7 @@ export function pickUpgrade(run, itemId) {
     // so the upgrade applies as a bare stat mod instead of an inventory
     // item: his levels never dead-end, they just take no item slot.
     if (run.character?.id === 'engineer' && /exactly 4 items total/.test(error.message)) {
-      return rebuildStats({...next, statMods: [...(next.statMods || []), {id: item.id, mods: item.mods, special: item.special, specialPower: item.specialPower}]});
+      return rebuildStats({...next, statMods: [...(next.statMods || []), {id: item.id, ...(item.catalogId ? {catalogId: item.catalogId, name: item.name, desc: item.desc} : {}), mods: item.mods, special: item.special, specialPower: item.specialPower}]});
     }
     throw error;
   }
