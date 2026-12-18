@@ -249,7 +249,7 @@ function kill(e){if(!e.active)return;if(e.boss&&run.quickBoss)time=0;const split
   // windup; the trigger sits inside the camp standoff distance.
   s.pounceCd=Math.max(0,(s.pounceCd||0)-dt);
   if(s.pounceT>0){s.pounceT=Math.max(0,s.pounceT-dt);
-   if(s.pounceT<=0){s.leapT=SQUIRREL.pounce.leapTime;s.leapA=Math.atan2(p.y-e.y,p.x-e.x);s.leapSpd=Math.max(160,Math.min(SQUIRREL.pounce.leapSpeed,distance(p,e)/SQUIRREL.pounce.leapTime));sfx('boss')}
+   if(s.pounceT<=0){s.leapT=SQUIRREL.pounce.leapTime;s.leapA=Math.atan2(s.pounceY-e.y,s.pounceX-e.x);s.leapSpd=Math.max(160,Math.min(SQUIRREL.pounce.leapSpeed,Math.hypot(s.pounceX-e.x,s.pounceY-e.y)/SQUIRREL.pounce.leapTime));sfx('boss')}
    return {a:Math.atan2(p.y-e.y,p.x-e.x),spd:0}}
   if(s.leapT>0){s.leapT=Math.max(0,s.leapT-dt);
    if(s.leapT<=0){const lands=p.inv<=0&&distance(p,e)<SQUIRREL.pounce.impactRadius+p.r;
@@ -259,7 +259,12 @@ function kill(e){if(!e.active)return;if(e.boss&&run.quickBoss)time=0;const split
    return {a:s.leapA,spd:s.leapSpd}}
   if(s.recover>0){s.recover=Math.max(0,s.recover-dt);return {a:Math.atan2(p.y-e.y,p.x-e.x),spd:0}}
   if(s.phase===1&&s.wind<=0&&s.cast<=0&&s.castCd<=0&&s.pounceCd<=0&&distance(p,e)<SQUIRREL.pounce.range){
-   s.pounceT=SQUIRREL.pounce.telegraph;cb.event?.({type:'squirrelPounceTelegraph',time:duration-time,x:e.x,y:e.y});return {a:Math.atan2(p.y-e.y,p.x-e.x),spd:0}}
+   // LANDING LOCK: the warning marks where the blast will actually land, fixed
+   // the moment the telegraph starts (the target's spot then). The leap aims at
+   // that stored point and never re-aims, so standing still is caught and
+   // moving away escapes.
+   s.pounceT=SQUIRREL.pounce.telegraph;s.pounceX=clamp(p.x,20,W-20);s.pounceY=clamp(p.y,20,H-20);
+   cb.event?.({type:'squirrelPounceTelegraph',time:duration-time,x:s.pounceX,y:s.pounceY});return {a:Math.atan2(p.y-e.y,p.x-e.x),spd:0}}
   let a;
   if(s.phase===2){ // flee the player, biased toward the nearest crowd to hide behind
    let fx=e.x-p.x,fy=e.y-p.y,fl=Math.hypot(fx,fy)||1;fx/=fl;fy/=fl;
@@ -661,7 +666,7 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
   // Boss close-range answers: pulsing dashed rings sized to the exact effect
   // radius, so the dodge read is honest at all zoom levels.
   for(let i=0;i<enemies.items.length;i++){const e=enemies.items[i];if(!e.active)continue;
-   if(e.sq&&e.sq.pounceT>0)drawTelegraphRing(e.x,e.y,SQUIRREL.pounce.impactRadius,e.sq.pounceT/SQUIRREL.pounce.telegraph);
+   if(e.sq&&e.sq.pounceT>0)drawTelegraphRing(e.sq.pounceX??e.x,e.sq.pounceY??e.y,SQUIRREL.pounce.impactRadius,e.sq.pounceT/SQUIRREL.pounce.telegraph);
    else if(e.shoutT>0)drawTelegraphRing(e.x,e.y,PETE.shockwave.radius,e.shoutT/PETE.shockwave.telegraph);
    else if(e.novaT>0)drawTelegraphRing(e.x,e.y,ROUS.nova.radius,e.novaT/ROUS.nova.telegraph);}
   if(meeting.active){const tx=Math.round(meeting.x),ty=Math.round(meeting.y),tr=MEETING.tableRadius;
@@ -750,7 +755,9 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
   if(run.coop)drawCoopPeers(ctx,run);
   const px=Math.round(p.x),py=Math.round(p.y);
   const drawX=specialTimer>0&&run.character.id==='nomad'?p.x+Math.sin(performance.now()*.05)*2:p.x,drawY=specialTimer>0&&run.character.id==='nomad'?p.y+Math.cos(performance.now()*.05)*2:p.y;
-  if(dying>0&&characterArt?.definition?.deathColumns&&characterArt.death){drawTechDeathFrame(ctx,characterArt,(DEATH_HOLD-dying)/DEATH_HOLD*characterArt.definition.deathColumns,drawX,drawY)}else if(spriteState){if(charId==='isr')drawISR(ctx,characterArt,spriteState,drawX,drawY);else if(run.character.id==='oracle')drawCharacterSprite(ctx,characterArt,spriteState,drawX,drawY);else drawTechSprite(ctx,characterArt,spriteState,drawX,drawY)}else {ctx.fillStyle=run.character.color;ctx.beginPath();ctx.arc(px,py,p.r,0,7);ctx.fill();ctx.fillStyle=run.character.vest;ctx.fillRect(px-14,py+2,28,16);ctx.fillStyle=run.character.belt;ctx.fillRect(px-15,py+11,30,5);ctx.fillStyle=run.character.color;ctx.fillRect(px-20,py-17,40,8);ctx.fillStyle='#fff';ctx.fillRect(px-8,py-5,6,7);ctx.fillRect(px+3,py-5,6,7);}if(specialTimer>0){const sid=run.character.special.id;if(sid==='clause'){const ci=Math.min(1,(KNOWLEDGE_DUMP.total-specialTimer)/KNOWLEDGE_DUMP.charge);
+  // Defeated: keep the collapse strip on screen (final column once the hold ends)
+  // instead of flashing a living frame under the results overlay.
+  if((dying>0||p.hp<=0)&&characterArt?.definition?.deathColumns&&characterArt.death){drawTechDeathFrame(ctx,characterArt,(dying>0?(DEATH_HOLD-dying)/DEATH_HOLD:1)*characterArt.definition.deathColumns,drawX,drawY)}else if(spriteState){if(charId==='isr')drawISR(ctx,characterArt,spriteState,drawX,drawY);else if(run.character.id==='oracle')drawCharacterSprite(ctx,characterArt,spriteState,drawX,drawY);else drawTechSprite(ctx,characterArt,spriteState,drawX,drawY)}else {ctx.fillStyle=run.character.color;ctx.beginPath();ctx.arc(px,py,p.r,0,7);ctx.fill();ctx.fillStyle=run.character.vest;ctx.fillRect(px-14,py+2,28,16);ctx.fillStyle=run.character.belt;ctx.fillRect(px-15,py+11,30,5);ctx.fillStyle=run.character.color;ctx.fillRect(px-20,py-17,40,8);ctx.fillStyle='#fff';ctx.fillRect(px-8,py-5,6,7);ctx.fillRect(px+3,py-5,6,7);}if(specialTimer>0){const sid=run.character.special.id;if(sid==='clause'){const ci=Math.min(1,(KNOWLEDGE_DUMP.total-specialTimer)/KNOWLEDGE_DUMP.charge);
    // Radius telegraph: translucent filled circle + dashed ring at the exact
    // burst radius, following him (he creeps at 30% speed during charge —
    // not rooted). The ring brightens and pulses over the final second to
@@ -759,7 +766,9 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
     ctx.save();ctx.globalAlpha=.09+ci*.06+lock*.04;ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.arc(px,py,CLAUSE_RADIUS,0,7);ctx.fill();
     ctx.globalAlpha=.3+lock*.4+(lock>0?Math.sin(performance.now()*.025)*.08*lock:0);ctx.strokeStyle='#fde047';ctx.lineWidth=2;ctx.setLineDash([12,9]);ctx.beginPath();ctx.arc(px,py,CLAUSE_RADIUS,0,7);ctx.stroke();ctx.setLineDash([]);ctx.restore()}
    if(!clauseFired){ctx.save();ctx.globalAlpha=.2+ci*.3;ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.arc(px,py-20,28+ci*15,0,7);ctx.fill();ctx.restore()}}else if(sid==='cash'){ctx.save();ctx.globalAlpha=.25+Math.sin(performance.now()*.01)*.05;ctx.fillStyle='#22c55e';ctx.beginPath();ctx.arc(px,py-20,25,0,7);ctx.fill();ctx.restore()}else if(sid==='sprint'){ctx.save();ctx.globalAlpha=.2+Math.sin(performance.now()*.008)*.08;ctx.fillStyle='#22d3ee';ctx.beginPath();ctx.arc(px,py-20,24,0,7);ctx.fill();ctx.restore()}else if(sid!=='outage'){ctx.strokeStyle='#fde047';ctx.lineWidth=3;ctx.beginPath();ctx.arc(px,py,25+Math.sin(performance.now()*.02)*5,0,7);ctx.stroke()}}}
- function key(e){if(dying>0){dying=0;complete(false);return}if(e.key==='F9'&&!run.coopAuthoritative){stress=!stress;if(stress){for(let i=0;i<500;i++)spawnEnemy(null,true)}cb.flash(stress?'STRESS MODE: 500 IMPAIRMENTS':'STRESS MODE OFF')}} window.addEventListener('keydown',key);resize();sfx('wave');if(run.wave%5===0)sfx('boss');
+ // A held movement key auto-repeats; those repeats must never cut the 1.1s
+ // death strip short. Only a fresh, deliberate press skips it.
+ function key(e){if(dying>0){if(!e.repeat){dying=0;complete(false)}return}if(e.key==='F9'&&!run.coopAuthoritative){stress=!stress;if(stress){for(let i=0;i<500;i++)spawnEnemy(null,true)}cb.flash(stress?'STRESS MODE: 500 IMPAIRMENTS':'STRESS MODE OFF')}} window.addEventListener('keydown',key);resize();sfx('wave');if(run.wave%5===0)sfx('boss');
  function frame(now){
   if(paused.current){last=now;if(!over||dying>0)raf=requestAnimationFrame(frame);return}
   let delta=Math.min(MAX_DT,(now-last)/1000);last=now;
