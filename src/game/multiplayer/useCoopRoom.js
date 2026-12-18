@@ -201,7 +201,7 @@ export default function useCoopRoom(roomId, initialConfig = null, userId = null)
         const code = msg.code || 'room_error';
         setErrorCode(code);
         setError(msg.message || 'Unable to join co-op shift room.');
-        if (code === 'room_full' || code === 'match_already_started') {
+        if (code === 'room_full' || code === 'match_already_started' || code === 'sign_in_required') {
           setStatus('rejected');
         }
         return;

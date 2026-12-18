@@ -672,6 +672,15 @@ export default class CoopRoom extends Actor {
   }
 
   async handleConnect(conn) {
+    // SIGN-IN REQUIRED (OWASP A01): the multiplayer page sits behind login, so
+    // an anonymous connection is never a real player. Refusing it stops a
+    // stranger from taking a seat and stalling a crew's lobby.
+    const authUserId = conn.identity?.type === 'authenticated' ? conn.identity.userId : null;
+    if (!authUserId) {
+      conn.send({ type: 'room_error', code: 'sign_in_required', message: 'Sign in to join a co-op shift.' });
+      conn.reject(4003, 'Sign in required');
+      return;
+    }
     this.cancelSchedule('cleanup');
     const existing = this.findExistingSeatForConn(conn);
     let me = null;
@@ -772,12 +781,19 @@ export default class CoopRoom extends Actor {
         // host. A guest replaying the handshake can no longer take launch,
         // arena and reset control away from the Shift Foreman.
         const claimedRegistry = this.room.registryId || (typeof msg.registryId === 'string' && /^[a-f0-9]{24}$/i.test(msg.registryId) && (!msg.roomId || msg.registryId === msg.roomId) ? msg.registryId : null);
-        if (!this.room.creatorUserId && claimedRegistry) {
+        // LOBBY OWNERSHIP (OWASP A01): a lobby listing may only be adopted by the
+        // account that created it. Before this check any caller could name
+        // someone else's lobby id, after which this room rewrote that listing and
+        // deleted it when it closed. An id the caller does not own is ignored and
+        // the room stays private under its own id.
+        let ownedLobby = null;
+        if (!this.room.registryId && claimedRegistry && senderUserId) {
           try {
             const lobby = await this.client.asServiceRole.entities.CoopLobby.get(claimedRegistry);
-            if (lobby?.created_by_id) this.room.creatorUserId = String(lobby.created_by_id);
+            if (lobby?.created_by_id && String(lobby.created_by_id) === senderUserId) ownedLobby = lobby;
           } catch { /* private room or missing registry record */ }
         }
+        if (!this.room.creatorUserId && ownedLobby?.created_by_id) this.room.creatorUserId = String(ownedLobby.created_by_id);
         const creator = this.room.creatorUserId || null;
         const mayClaimHost =
           this.room.hostSeat === u.seat ||
@@ -786,9 +802,9 @@ export default class CoopRoom extends Actor {
         if (mayClaimHost) {
           this.room.hostSeat = u.seat;
           if (!creator && senderUserId) this.room.creatorUserId = senderUserId;
-          if (!this.room.registryId && claimedRegistry) {
-            this.room.registryId = claimedRegistry;
-            this.room.roomId = claimedRegistry;
+          if (!this.room.registryId && ownedLobby) {
+            this.room.registryId = ownedLobby.id;
+            this.room.roomId = ownedLobby.id;
           }
           if (typeof msg.title === 'string' && msg.title.trim()) this.room.title = msg.title.trim().slice(0, 48);
           if (typeof msg.arenaChoice === 'string' && VALID_CHOICES.has(msg.arenaChoice)) {
@@ -799,7 +815,10 @@ export default class CoopRoom extends Actor {
       } else if (!this.room.registryId && this.room.roomId && /^[a-f0-9]{24}$/i.test(this.room.roomId)) {
         try {
           const lobby = await this.client.asServiceRole.entities.CoopLobby.get(this.room.roomId);
-          if (lobby && lobby.id === this.room.roomId) {
+          // Only bind a listing whose creator is actually seated in this room, so
+          // a stranger naming a lobby id cannot adopt it on this path either.
+          const creatorHere = Boolean(lobby?.created_by_id) && [...this.users.values()].some((p) => String(p.userId || '') === String(lobby.created_by_id));
+          if (lobby && lobby.id === this.room.roomId && creatorHere) {
             this.room.registryId = lobby.id;
             if (lobby.title) this.room.title = String(lobby.title).slice(0, 48);
             if (lobby.arena_choice && VALID_CHOICES.has(lobby.arena_choice)) {
