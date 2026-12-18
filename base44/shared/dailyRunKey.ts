@@ -6,7 +6,19 @@
 // client can never derive a valid token on its own and the leaderboard keeps
 // working without manual setup.
 
+import { secrets } from 'base44:runtime';
+
 const FALLBACK_ENTITY = 'DailyRunKey';
+
+// A declared-but-unset secret must never break a ranked run: the read is
+// guarded, so the DailyRunKey fallback still answers when nothing is configured.
+export function configuredDailyRunSecret() {
+  try {
+    return secrets.get('DAILY_RUN_SECRET') || secrets.get('ACTOR_TOKEN_SECRET') || '';
+  } catch {
+    return '';
+  }
+}
 
 function firstRow(result) {
   if (Array.isArray(result)) return result[0] || null;

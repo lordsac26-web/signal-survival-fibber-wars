@@ -1,8 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { secrets } from 'base44:runtime';
 import { dailyCharacterId, isValidSubmittedDayKey, utcDayKey } from '../../shared/dailyScoring.ts';
 import { signDailyRunToken } from '../../shared/dailyRunToken.ts';
-import { getDailyRunSigningKey } from '../../shared/dailyRunKey.ts';
+import { configuredDailyRunSecret, getDailyRunSigningKey } from '../../shared/dailyRunKey.ts';
 
 // Starts a RANKED daily run. The returned token is the server's record that the
 // run began now, bound to this user, the UTC day and that day's seeded
@@ -23,7 +22,7 @@ export default async function(req) {
       return Response.json({ error: 'Invalid or expired UTC dayKey.' }, { status: 400 });
     }
 
-    const secret = await getDailyRunSigningKey(base44, secrets.get('DAILY_RUN_SECRET') || secrets.get('ACTOR_TOKEN_SECRET'));
+    const secret = await getDailyRunSigningKey(base44, configuredDailyRunSecret());
     if (!secret) {
       return Response.json({ error: 'Ranked daily runs are not configured.' }, { status: 500 });
     }
