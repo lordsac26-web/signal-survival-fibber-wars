@@ -48,7 +48,7 @@ export default function GuestSummary({ result, scores, onReplay, onPassNext, onI
           <Stat label="Score" value={result.score} highlight />
         </div>
 
-        <dl className="mt-4 grid grid-cols-1 gap-1 rounded-xl bg-slate-900/80 p-3 text-sm sm:grid-cols-2">
+        <dl className="mt-4 grid grid-cols-1 gap-x-8 gap-y-1.5 rounded-xl bg-slate-900/80 p-3 text-sm sm:grid-cols-2">
           <Row label="Technician" value={result.characterName} />
           <Row label="Mode" value={result.quick ? 'Emergency Trouble Ticket' : 'Guest shift'} />
           <Row label="Outcome" value={result.won ? 'Restored' : 'Truck-rolled'} />
@@ -94,9 +94,9 @@ function Stat({ label, value, highlight }) {
 
 function Row({ label, value }) {
   return (
-    <div className="flex items-baseline justify-between gap-2">
-      <dt className="text-slate-400">{label}</dt>
-      <dd className="min-w-0 truncate font-bold">{value}</dd>
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="shrink-0 text-slate-400">{label}</dt>
+      <dd className="min-w-0 break-words text-right font-bold">{value}</dd>
     </div>
   );
 }
