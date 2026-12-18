@@ -38,7 +38,7 @@ import { createCritterState, stepCritter, critterVelocity, critterContactReady, 
 import drawCrosstalk from '@/game/art/crosstalkSpriteAnimation';
 import { DITCH, createDitchState, stepDitch, ditchVelocity, ditchContactReady, clampDitchBounds, ditchRockBurst } from '@/game/combat/ditchWitch';
 import { drawDitchWitch, drawDitchTelegraph, drawDitchRock } from '@/game/art/ditchWitchSpriteAnimation';
-import { loadedCharacterSprite, loadedEnemySprite } from '@/game/art/spriteLoader';
+import { loadedCharacterSprite, loadedEnemySprite, loadedStaticSprite } from '@/game/art/spriteLoader';
 import { APPARITION, ROUTER_ATTACK, createConeState, stepCone, consumeConeHit, casterVelocity, cancelHiddenCharge } from '@/game/combat/coneAttack';
 import drawConeEnemy from '@/game/art/drawConeEnemy';
 import { scaledEnemy, enemyDamageMultiplier } from '@/game/combat/difficulty';
@@ -56,6 +56,7 @@ import { stepCoopPeers, drawCoopPeers, syncAuthoritativeCoopWorld } from '@/game
 import drawEnemyBody from '@/game/art/drawEnemyBody';
 import enemyVisibilityDebug from '@/game/multiplayer/enemyVisibilityDebug';
 import { PARTY_RECTS, FX_DURATION_MS, drawFxFrame, drawPedestal } from '@/game/art/partyArt';
+import { arenaPerimeterLayer } from '@/game/art/arenaPerimeter';
 
 const TYPES=Object.keys(ENEMIES),STEP=1/60,MAX_DT=.033;
 const clamp=(n,a,b)=>n<a?a:n>b?b:n;
@@ -90,6 +91,13 @@ export function createSignalEngine(canvas,run,input,cb,paused={current:false},ch
  const pedArt=pedestalArt&&pedestalArt.definition?pedestalArt:null;
  const pudArtDef=puddingArt&&puddingArt.definition?puddingArt:null;
  const bendArtDef=bendArt&&bendArt.definition?bendArt:null;
+ // ARENA SCENERY (solo + guest): the two supplied RGBA sheets resolve from the
+ // shared static-sprite cache GameArena preloads before this engine is built,
+ // so no extra engine parameter is needed and a missing file just falls back.
+ // The perimeter is baked once and then blitted: no per-frame allocation, and
+ // no collision, entity count, RNG, spawn, camera or range effect.
+ const trafficArt=loadedStaticSprite('trafficBarricade'),meetingTableArt=loadedStaticSprite('meetingTable');
+ let perimeterLayer=null;
  const viewport={width:1100,height:800},signatureWeapon=SIGNATURE_RANGE_WEAPONS[run.character.special.id];
  // MEETING INVITE (Admin): the table is an engine-owned world object —
  // spawned fully inside the visible viewport and world, luring enemies while
@@ -658,6 +666,10 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
   ctx.strokeStyle='rgba(83,211,190,.08)';ctx.lineWidth=1;for(let x=Math.floor(camX/48)*48;x<camX+viewW;x+=48){ctx.beginPath();ctx.moveTo(x,camY-24);ctx.lineTo(x,camY+viewH+24);ctx.stroke()}for(let y=Math.floor(camY/48)*48;y<camY+viewH;y+=48){ctx.beginPath();ctx.moveTo(camX-24,y);ctx.lineTo(camX+viewW+24,y);ctx.stroke()}
   // Pre-scaled world bitmap, beneath every pickup, hazard, structure and actor.
   if(arenaFloor)ctx.drawImage(arenaFloor,0,0);
+  // Muted static barricades on all four world bounds, drawn under every actor,
+  // telegraph, pickup and HUD element, and under the pedestal scenery.
+  if(!perimeterLayer&&trafficArt)perimeterLayer=arenaPerimeterLayer(trafficArt)
+  if(perimeterLayer)ctx.drawImage(perimeterLayer,0,0);
   drawPedestalScenery(); // subtle, non-colliding work-site scenery (the bullet hole)
   ctx.strokeStyle='rgba(103,232,249,.25)';ctx.lineWidth=2;ctx.strokeRect(0,0,W,H);
   if(areaFx.life>0){ctx.save();if(areaFx.limit!==Infinity){ctx.beginPath();ctx.arc(Math.round(areaFx.originX),Math.round(areaFx.originY),areaFx.limit,0,Math.PI*2);ctx.clip()}ctx.globalAlpha=areaFx.life/.12*.4;ctx.strokeStyle=areaFx.color;ctx.lineWidth=2;ctx.beginPath();const x=Math.round(areaFx.x),y=Math.round(areaFx.y);if(areaFx.half<Math.PI)ctx.moveTo(x,y);ctx.arc(x,y,areaFx.reach,areaFx.angle-areaFx.half,areaFx.angle+areaFx.half);if(areaFx.half<Math.PI)ctx.closePath();ctx.stroke();ctx.restore()}
@@ -678,10 +690,23 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
   if(meeting.active){const tx=Math.round(meeting.x),ty=Math.round(meeting.y),tr=MEETING.tableRadius;
    ctx.save();ctx.globalAlpha=.07;ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.arc(tx,ty,MEETING.blastRadius,0,7);ctx.fill();
    ctx.globalAlpha=.34;ctx.strokeStyle='#fde68a';ctx.lineWidth=2;ctx.setLineDash([10,8]);ctx.beginPath();ctx.arc(tx,ty,MEETING.blastRadius,0,7);ctx.stroke();ctx.setLineDash([]);ctx.restore();
+   // The blast-radius fill and dashed ring above are the ability cue and stay
+   // exactly as they were. When the supplied table art is loaded it replaces the
+   // procedural table and chairs; otherwise that drawing is the fallback.
+   if(meetingTableArt){
+    // Ground anchor: the sheet's bottom 4px are transparent padding, so its
+    // opaque base lands on the table's front edge at ty+tr. The 68px-wide table
+    // band inside the 122x136 sheet is exactly the 2*tableRadius footprint, so
+    // it draws at native size: no rescaling, no smoothing, no drift.
+    const prevSm=ctx.imageSmoothingEnabled;ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(meetingTableArt,Math.round(tx-meetingTableArt.width/2),Math.round(ty+tr-meetingTableArt.height+4));
+    ctx.imageSmoothingEnabled=prevSm;
+   }else{
    ctx.fillStyle='#4a2f14';ctx.beginPath();ctx.arc(tx,ty,tr,0,7);ctx.fill();
    ctx.fillStyle='#8b5a2b';ctx.beginPath();ctx.arc(tx,ty,tr-5,0,7);ctx.fill();
    for(let k=0;k<6;k++){const a=k*Math.PI/3+Math.PI/6,cx2=tx+Math.cos(a)*(tr+13),cy2=ty+Math.sin(a)*(tr+13);ctx.fillStyle='#92400e';ctx.fillRect(Math.round(cx2-6),Math.round(cy2-10),12,14);ctx.fillStyle='#3f2410';ctx.fillRect(Math.round(cx2-4),Math.round(cy2-16),8,6)}
    drawHardHat(tx,ty-tr-4);drawEyes(tx,ty-tr*.25,Math.atan2(p.y-ty,p.x-tx))}
+   }
    // FIBER SPLICE SURGE world object: arming telegraph, expanding pulse rings,
    // then the splice cabinet itself (hard hat + googly eyes, structure convention).
    if(surge.active){const sx2=Math.round(surge.x),sy2=Math.round(surge.y),elapsed=surgeTotal()-specialTimer;
@@ -711,10 +736,12 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
     else if(pedArt)drawPedestalTurret(ctx,pedArt,st,x,y,grow)
     else drawTurretBody(x,y,def.color,st.lookA,13*grow+3)}
    else if(def.kind==='block'){
-    // Traffic Barricade: the user-supplied striped A-frame sprite, bottom
-    // anchored on the structure point; the procedural stripes stay as the
-    // asset-free fallback for offline harnesses.
-    if(barricadeArt){const bw=Math.round(48),bh=Math.round(48*barricadeArt.height/barricadeArt.width);const prevSm=ctx.imageSmoothingEnabled;ctx.imageSmoothingEnabled=false;ctx.drawImage(barricadeArt,x-bw/2,y-bh,bw,bh);ctx.imageSmoothingEnabled=prevSm}
+    // Traffic Barricade Kit: the supplied 104x60 traffic barricade, bottom
+    // anchored on the structure point at exactly the deployable's 2*r footprint
+    // (48x28) so the art matches the collider, no smoothing. The older A-frame
+    // and the procedural stripes remain as asset-free fallbacks.
+    if(trafficArt){const bw=Math.round(st.r*2),bh=Math.round(bw*trafficArt.height/trafficArt.width);const prevSm=ctx.imageSmoothingEnabled;ctx.imageSmoothingEnabled=false;ctx.drawImage(trafficArt,Math.round(x-bw/2),Math.round(y-bh),bw,bh);ctx.imageSmoothingEnabled=prevSm}
+    else if(barricadeArt){const bw=Math.round(48),bh=Math.round(48*barricadeArt.height/barricadeArt.width);const prevSm=ctx.imageSmoothingEnabled;ctx.imageSmoothingEnabled=false;ctx.drawImage(barricadeArt,x-bw/2,y-bh,bw,bh);ctx.imageSmoothingEnabled=prevSm}
     else{ctx.fillStyle='#fb923c';ctx.fillRect(x-st.r,y-8,st.r*2,16);ctx.fillStyle='#fff';for(let k=0;k<4;k++)ctx.fillRect(x-st.r+6+k*12,y-8,5,16);drawHardHat(x,y-14);drawEyes(x,y-2,st.lookA)}}
    else if(def.kind==='trap'){ctx.fillStyle='#525252';ctx.fillRect(x-14,y-8,28,14);ctx.fillStyle='#ef4444';for(let k=0;k<5;k++){ctx.fillRect(x-12+k*6,y-8,3,6);ctx.fillRect(x-9+k*6,y-2,3,6)}drawHardHat(x,y-16);drawEyes(x,y-4,st.lookA)}
    else if(def.kind==='slow'){ctx.fillStyle='rgba(34,211,238,.12)';ctx.beginPath();ctx.arc(x,y,st.r*grow,0,7);ctx.fill();ctx.strokeStyle='rgba(103,232,249,.55)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,st.r*.66*grow,0,4.6);ctx.stroke();drawEyes(x,y,st.lookA)}

@@ -5,11 +5,20 @@ import GameButton from '@/components/game/GameButton';
 import GuestTechCard from '@/components/game/GuestTechCard';
 import { CHARACTERS } from '@/game/data/characters';
 import { QUICK_WAVES } from '@/game/guest/guestRules';
+import { getAudio, setAudio } from '@/game/audio';
 
 // Signed-out landing for the party: Temporary Contractor path plus the
 // Emergency Trouble Ticket quick run. Everything here is device-local.
 export default function GuestMenu({ prefs, onPrefs, scores, onStart, onStartQuick, reducedMotion }) {
   const [initials, setInitials] = useState(prefs?.initials || '');
+  // Local mute for the guest path: the same device-local audio settings the
+  // break-room page writes, reachable without leaving the party menu.
+  const [audio, setAudioState] = useState(getAudio);
+  const toggleMute = () => {
+    const next = { ...audio, muted: !audio.muted };
+    setAudioState(next);
+    setAudio(next);
+  };
   // The party ticket defaults to the 30 Year Veteran; the select still offers
   // all eight technicians.
   const [tech, setTech] = useState(prefs?.lastTech || (CHARACTERS.some(c => c.id === 'veteran') ? 'veteran' : CHARACTERS[0].id));
@@ -63,6 +72,11 @@ export default function GuestMenu({ prefs, onPrefs, scores, onStart, onStartQuic
             <label className="flex min-h-11 items-center justify-between gap-3">
               <span className="text-xs font-bold uppercase tracking-wide text-game-muted">Reduced motion</span>
               <input type="checkbox" checked={Boolean(prefs?.reducedMotion)} onChange={e => onPrefs({ ...prefs, reducedMotion: e.target.checked })}
+                className="size-6 accent-cyan-400" />
+            </label>
+            <label className="flex min-h-11 items-center justify-between gap-3 border-t border-game-signal/15 pt-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-game-muted">Sound (this device)</span>
+              <input type="checkbox" checked={!audio.muted} onChange={toggleMute} aria-label="Sound on this device"
                 className="size-6 accent-cyan-400" />
             </label>
             <label className="flex min-h-11 items-center justify-between gap-3 border-t border-game-signal/15 pt-2">

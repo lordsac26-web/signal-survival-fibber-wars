@@ -14,13 +14,16 @@ import ResetPassword from '@/pages/ResetPassword';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import LoginRedirect from '@/components/game/LoginRedirect';
 import Player from '@/pages/Player';
-import FieldGuide from '@/pages/FieldGuide';
-import Settings from '@/pages/Settings';
 import Guest from '@/pages/Guest';
 import { lazy, Suspense } from 'react';
 // Add page imports here
 
+// Noncritical pages load on demand: the arena bundle stays small, and the same
+// Suspense fallback covers multiplayer, the Field Guide and break-room settings.
 const Multiplayer = lazy(() => import('@/pages/Multiplayer'));
+const FieldGuide = lazy(() => import('@/pages/FieldGuide'));
+const Settings = lazy(() => import('@/pages/Settings'));
+const lazyPage = page => <Suspense fallback={<div role="status" className="fixed inset-0 flex items-center justify-center text-sm text-muted-foreground">Loading…</div>}>{page}</Suspense>;
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin } = useAuth();
@@ -44,8 +47,8 @@ const AuthenticatedApp = () => {
       {/* Add your page Route elements here */}
       <Route path="/" element={<Home />} />
       <Route path="/guest" element={<Guest />} />
-      <Route path="/field-guide" element={<FieldGuide />} />
-      <Route path="/settings" element={<Settings />} />
+      <Route path="/field-guide" element={lazyPage(<FieldGuide />)} />
+      <Route path="/settings" element={lazyPage(<Settings />)} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />

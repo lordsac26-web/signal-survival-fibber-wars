@@ -206,6 +206,9 @@ export default function GuestShell() {
       </>
     );
   }
+  // Handing the device to the next tech clears their initials so the previous
+  // player's tag is never inherited; every closed ticket already written to the
+  // device board keeps its own initials.
   if (s.screen === 'summary') {
     return (
       <>
@@ -214,7 +217,7 @@ export default function GuestShell() {
           result={s.result}
           scores={scores}
           onReplay={() => { resetBeats(); s.replay(); }}
-          onPassNext={() => { resetBeats(); s.passNext(); }}
+          onPassNext={() => { resetBeats(); updatePrefs({ ...prefs, initials: '' }); s.passNext(); }}
           onInitials={onInitials}
         />
       </>

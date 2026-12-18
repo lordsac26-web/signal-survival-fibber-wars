@@ -30,7 +30,9 @@ export const CUES = Object.freeze({
   'W5-DISP-1': { speaker: 'dispatch', text: 'Wave five. The squirrel has retained counsel. Proceed anyway.' },
   'W5-DISP-2': { speaker: 'dispatch', text: 'Final wave. All prior causes have been consolidated into one cause: squirrel.' },
   'W5-VET': { speaker: 'veteran', text: "We'll give'r the ole switcharoo." },
-  'W5-DISP-3': { speaker: 'dispatch', text: 'Switcharoo accepted. Two pairs swapped at the crossbox. Service restored.' },
+  // "Service restored" belongs to the close-out only: the wave-five start must
+  // never claim a restoration the technician has not finished yet.
+  'W5-DISP-3': { speaker: 'dispatch', text: 'Switcharoo accepted. Two pairs swapped at the crossbox. Restoration pending close-out.' },
 
   'CLOSE-1': { speaker: 'dispatch', text: 'Close-out: pedestal four still has one (1) bullet hole through the pedestal. Noted, not actioned.' },
   'CLOSE-2': { speaker: 'dispatch', text: 'Temporary Contractor badge: still pending. Performance: adequate.' },

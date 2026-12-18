@@ -48,14 +48,24 @@ export const preloadToolAtlas=()=>toolAtlasPromise || (toolAtlasPromise=image(TO
 // The barricade A-frame and the two splice-cabinet states are local copies of
 // the public uploads (same bytes, so offline tests read the identical file).
 export const STATIC_SPRITES=Object.freeze({
+  // Arena scenery + the Traffic Barricade Kit: both lossless RGBA uploads copied
+  // byte-for-byte into the app's own assets, so there is no remote runtime
+  // dependency. Dimensions are asserted at load time by image().
+  meetingTable:{path:'/assets/arena/meeting-table.png',width:122,height:136,source:'https://base44.app/api/apps/6aab67049cd04a621f2adf4f/files/mp/public/6aab67049cd04a621f2adf4f/cf1ec23f16d1d34e210a10249a89b9f8_meeting-table.png'},
+  trafficBarricade:{path:'/assets/arena/traffic-barricade.png',width:104,height:60,source:'https://base44.app/api/apps/6aab67049cd04a621f2adf4f/files/mp/public/6aab67049cd04a621f2adf4f/218127e65e7128687b3e4b62c75d49a4_traffic-barricade.png'},
   barricade:{path:'/assets/barricade/barricade.png',width:88,height:96,source:'https://media.base44.com/images/public/6aab67049cd04a621f2adf4f/4aab76b35_barricade.png'},
   spliceCabinetIdle:{path:'/assets/splicecabinet/idle.png',width:96,height:85,source:'https://media.base44.com/images/public/6aab67049cd04a621f2adf4f/00c91b85e_splice-cabinet.png'},
   spliceCabinetActive:{path:'/assets/splicecabinet/active.png',width:82,height:96,source:'https://media.base44.com/images/public/6aab67049cd04a621f2adf4f/85bdf3d55_splice-cabinet-active.png'}
 });
-const staticCache=new Map();
+const staticCache=new Map(),staticResolved=new Map();
 export function preloadStaticSprite(key){
   const def=STATIC_SPRITES[key];if(!def)return Promise.reject(new Error('Unknown static sprite: '+key));
   if(staticCache.has(key))return staticCache.get(key);
-  const promise=image(def.path,def.width,def.height).catch(error=>{staticCache.delete(key);throw error});
+  const promise=image(def.path,def.width,def.height)
+    .then(img=>{staticResolved.set(key,img);return img})
+    .catch(error=>{staticCache.delete(key);staticResolved.delete(key);throw error});
   staticCache.set(key,promise);return promise;
 }
+// Resolved static art (null until its preload finishes). The engine reads the
+// arena scenery from here, so the shared preload stays the single entry point.
+export const loadedStaticSprite=key=>staticResolved.get(key)||null;
