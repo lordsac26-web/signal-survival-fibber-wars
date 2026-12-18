@@ -1,0 +1,50 @@
+{
+  "name": "DailyRunStart",
+  "type": "object",
+  "properties": {
+    "dayKey": {
+      "type": "string",
+      "description": "UTC date key (YYYYMMDD) this ranked shift ticket was issued for."
+    },
+    "userId": {
+      "type": "string",
+      "description": "Account the ticket was issued to."
+    },
+    "characterId": {
+      "type": "string",
+      "description": "Technician locked for that UTC day."
+    },
+    "issuedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the ticket was issued."
+    }
+  },
+  "required": [
+    "dayKey",
+    "userId",
+    "issuedAt"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
