@@ -45,6 +45,11 @@ export default function GuestShell() {
   const run = s.run;
   const isVeteran = run?.character?.id === VETERAN_ID;
 
+  // The device board lives in guest storage. Mirror the session's copy so the
+  // ticket that just closed appears in it immediately and its rank resolves,
+  // without the player having to type initials first.
+  useEffect(() => { if (s.scores) setScores(s.scores); }, [s.scores]);
+
   // One preload for the party atlas. Missing art is cosmetic only: every draw
   // helper reports failure and the shift still plays.
   useEffect(() => { loadPartyAtlas(); }, []);

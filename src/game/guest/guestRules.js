@@ -16,8 +16,8 @@ export const QUICK_WAVES = 5;
 
 // Emergency Trouble Ticket: 5 waves in the 4-6 minute band.
 // 45+50+55+60+90 = 300s of combat (~5 min), plus short shop breaks.
-// The wave-5 boss gets the normal wave-5 curve times 1.15 — roughly 28% of the
-// wave-20 boss's HP — so it is a real fight for a five-wave build, never a slog.
+// The wave-5 boss gets the normal wave-5 curve times 1.15 — measured at 5,498 HP,
+// about 32% of the wave-20 boss (17,338) — a real fight for a five-wave build.
 export const QUICK = Object.freeze({
   startSignal: 160,
   levelCostScale: 0.34,

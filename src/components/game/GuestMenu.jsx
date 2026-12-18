@@ -10,7 +10,9 @@ import { QUICK_WAVES } from '@/game/guest/guestRules';
 // Emergency Trouble Ticket quick run. Everything here is device-local.
 export default function GuestMenu({ prefs, onPrefs, scores, onStart, onStartQuick, reducedMotion }) {
   const [initials, setInitials] = useState(prefs?.initials || '');
-  const [tech, setTech] = useState(prefs?.lastTech || CHARACTERS[0].id);
+  // The party ticket defaults to the 30 Year Veteran; the select still offers
+  // all eight technicians.
+  const [tech, setTech] = useState(prefs?.lastTech || (CHARACTERS.some(c => c.id === 'veteran') ? 'veteran' : CHARACTERS[0].id));
   // Pride of place for the 30 Year Veteran without locking anyone else out:
   // he leads the roster, the other seven follow in their normal order.
   const roster = CHARACTERS.some(c => c.id === 'veteran')

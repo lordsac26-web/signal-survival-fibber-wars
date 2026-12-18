@@ -771,7 +771,7 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
   acc+=delta;while(acc>=STEP&&!over){fixedUpdate(STEP);acc-=STEP}
   if(over&&dying>0){dying=Math.max(0,dying-delta);if(dying<=0)complete(false)} // death strip hold (key skips)
   shakeMag*=Math.exp(-7*delta);if(shakeMag<.05)shakeMag=0;
-  if(!cb.simulation)draw();frames++;fpsClock+=delta;if(fpsClock>=1){fps=frames/fpsClock;frames=0;fpsClock=0;lowFx=fps<52;separate=fps>=42}if(!over||dying>0)raf=requestAnimationFrame(frame)
+  if(!cb.simulation)draw();frames++;fpsClock+=delta;if(fpsClock>=1){fps=frames/fpsClock;frames=0;fpsClock=0;lowFx=fps<52;if(!run.guest)separate=fps>=42}if(!over||dying>0)raf=requestAnimationFrame(frame)
  }raf=requestAnimationFrame(frame);window.addEventListener('resize',resize);
  const observer=new ResizeObserver(resize);observer.observe(canvas);
  return()=>{over=true;if(charId==='isr')clearOutage();cancelAnimationFrame(raf);observer.disconnect();window.removeEventListener('resize',resize);window.removeEventListener('keydown',key)}
