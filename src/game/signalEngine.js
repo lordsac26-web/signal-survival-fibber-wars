@@ -182,7 +182,13 @@ function kill(e){if(!e.active)return;if(e.boss&&run.quickBoss)time=0;const split
  function nearestAt(x,y,range){queryX=x;queryY=y;nearestBest=null;nearestDist=range;grid.visit(x,y,range,nearestVisitor);return nearestBest}
  function activeFoeCount(){return enemies.items.length-enemies.freeCount}
  function activeCountsByKind(){const counts={};for(let i=0;i<enemies.items.length;i++){const o=enemies.items[i];if(o.active)counts[o.kind]=(counts[o.kind]||0)+1}return counts}
- function spawnEnemy(kind,force,request={}){if(!force&&activeFoeCount()>=maxActiveEnemies(run.wave))return;const chosen=kind||pickEnemyKind(TYPES,run.wave,rng);if(!chosen||!ENEMIES[chosen])return;const e=enemies.acquire();if(!e)return;const base=ENEMIES[chosen],edge=request.edge??((rng()*4)|0),pad=35;e.kind=chosen;
+ // HARD CAP: the R.O.U.S. nova releases ROUS.nova.lags lag sprites that must fit
+ // inside maxActiveEnemies(wave), so ordinary/guaranteed spawns leave that many
+ // slots free while the boss is alive. The boss itself already counts in
+ // activeFoeCount, so only the pair is reserved — no spawn is dropped, deferred
+ // past the wave, despawned or rerolled, and nothing else is capped differently.
+ const novaReserve=()=>enemies.items.some(e=>e.active&&e.kind==='rous')?ROUS.nova.lags:0;
+ function spawnEnemy(kind,force,request={}){if(!force&&activeFoeCount()>=maxActiveEnemies(run.wave)-novaReserve())return;const chosen=kind||pickEnemyKind(TYPES,run.wave,rng);if(!chosen||!ENEMIES[chosen])return;const e=enemies.acquire();if(!e)return;const base=ENEMIES[chosen],edge=request.edge??((rng()*4)|0),pad=35;e.kind=chosen;
  if(request.x!==undefined&&request.y!==undefined){e.x=request.x;e.y=request.y}
  else if(request.angle!==undefined)Object.assign(e,perimeterSpawn(p,{x:camX,y:camY,width:viewW,height:viewH},request.angle,pad));
  else{e.x=edge===1?camX+viewW+pad:edge===3?camX-pad:camX+(request.edge!==undefined?.5:rng())*viewW;e.y=edge===0?camY-pad:edge===2?camY+viewH+pad:camY+(request.edge!==undefined?.5:rng())*viewH}
