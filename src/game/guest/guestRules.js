@@ -2,6 +2,7 @@ import { CHARACTERS, characterById } from '@/game/data/characters';
 import { createRun, advanceRunWave } from '@/game/progression/runRules';
 import { applyStartingKit, startingOffers, startingPickCount } from '@/game/progression/startingKit';
 import { WEAPON_ARCHETYPES } from '@/game/data/generation';
+import { rollGuestWorkOrder } from '@/game/guest/guestExperiments';
 
 // TEMPORARY CONTRACTOR (guest) RULES.
 // Guest and Emergency Trouble Ticket runs live entirely in memory. Nothing in
@@ -51,7 +52,7 @@ export function guestStartingKit(character, seed) {
   return picked;
 }
 
-export function createGuestRun(characterId, { quick = false, seed, reducedMotion = false } = {}) {
+export function createGuestRun(characterId, { quick = false, seed, reducedMotion = false, experiments = null } = {}) {
   const c = characterById(characterId) || CHARACTERS[0];
   const runSeed = seed ?? guestSeed();
   const runId = `guest-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -69,6 +70,9 @@ export function createGuestRun(characterId, { quick = false, seed, reducedMotion
     xpScale: quick ? QUICK.xpScale : GUEST.xpScale,
     bossScale: quick ? QUICK.bossScale : undefined,
     quickBoss: false,
+    // Guest-only experiment flag (OFF unless the player opts in). It never
+    // leaves the run object and never reaches a score or the cloud.
+    workOrdersEnabled: Boolean(experiments?.workOrders),
     signal: startSignal,
     earnedSignal: startSignal
   };
@@ -82,6 +86,16 @@ export function guestAdvanceWave(run) {
     signal: (next.signal || 0) + stipend,
     earnedSignal: (next.earnedSignal || 0) + stipend
   };
+  // Optional guest-only work order: seeded from the run seed and the wave, and
+  // worth a small bonus-reroll credit. Off unless the experiment is enabled.
+  const workOrder = run.workOrdersEnabled ? rollGuestWorkOrder(run.seed, next.wave, true) : null;
+  if (workOrder) {
+    out.guestWorkOrder = workOrder;
+    out.signal += 8;
+    out.earnedSignal += 8;
+  } else {
+    delete out.guestWorkOrder;
+  }
   if (run.quick) {
     out.waveDuration = QUICK.waveDuration(next.wave);
     out.quickBoss = next.wave >= QUICK_WAVES;

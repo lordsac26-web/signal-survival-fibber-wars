@@ -30,7 +30,7 @@ export default function GuestShell() {
   const cursor = useRef(0);
   const introTimer = useRef(null);
 
-  const s = useGuestSession({ reducedMotion: prefs.reducedMotion, initials: prefs.initials });
+  const s = useGuestSession({ reducedMotion: prefs.reducedMotion, initials: prefs.initials, experiments: prefs.experiments });
   const run = s.run;
   const isVeteran = run?.character?.id === VETERAN_ID;
 
@@ -95,6 +95,10 @@ export default function GuestShell() {
     if (s.screen !== 'shop' || !run) return;
     if (announcedShopWave.current === run.wave) return;
     announcedShopWave.current = run.wave;
+    if (run.guestWorkOrder) {
+      radio.say(`Work order: ${run.guestWorkOrder.title} — ${run.guestWorkOrder.brief} Bonus reroll credit added.`, { force: true });
+      return;
+    }
     if (isVeteran && !veteranSaid.current.dispatch && Math.random() < 0.5) {
       veteranSaid.current.dispatch = true;
       radio.say(VETERAN_LINES.dispatch, { force: true, tone: 'veteran' });
@@ -135,7 +139,12 @@ export default function GuestShell() {
     return <UpgradeScreen key={`${run.wave}-${run.level}`} run={run} onPick={s.upgrade} onReroll={s.reroll} onSkip={s.skip} />;
   }
   if (s.screen === 'shop' && run) {
-    return <ShopScreen run={run} guest onAction={onShopAction} onContinue={s.nextWave} onProfile={s.passNext} />;
+    return (
+      <>
+        <DispatchRadio cue={radio.cue} fixed />
+        <ShopScreen run={run} guest onAction={onShopAction} onContinue={s.nextWave} onProfile={s.passNext} />
+      </>
+    );
   }
   if (s.screen === 'summary') {
     return <GuestSummary result={s.result} scores={scores} onReplay={s.replay} onPassNext={s.passNext} onInitials={onInitials} />;

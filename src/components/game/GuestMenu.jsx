@@ -12,6 +12,11 @@ import { QUICK_WAVES } from '@/game/guest/guestRules';
 export default function GuestMenu({ prefs, onPrefs, scores, onStart, onStartQuick, reducedMotion }) {
   const [initials, setInitials] = useState(prefs?.initials || '');
   const [tech, setTech] = useState(prefs?.lastTech || CHARACTERS[0].id);
+  // Pride of place for the 30 Year Veteran without locking anyone else out:
+  // he leads the roster, the other seven follow in their normal order.
+  const roster = CHARACTERS.some(c => c.id === 'veteran')
+    ? [CHARACTERS.find(c => c.id === 'veteran'), ...CHARACTERS.filter(c => c.id !== 'veteran')]
+    : CHARACTERS;
   const commitInitials = value => {
     const next = value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase();
     setInitials(next);
@@ -71,7 +76,7 @@ export default function GuestMenu({ prefs, onPrefs, scores, onStart, onStartQuic
         <h2 className="mt-6 font-heading text-xl font-bold">All eight technicians, no paperwork</h2>
         <p className="mt-1 text-sm text-game-muted">Every guest run is issued a legal starting kit automatically, so it starts in one tap.</p>
         <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {CHARACTERS.map(c => (
+          {roster.map(c => (
             <GuestTechCard key={c.id} character={c} reducedMotion={reducedMotion} onStart={(id) => onStart(id, false)} />
           ))}
         </div>

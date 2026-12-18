@@ -8,7 +8,7 @@ export default function Home(){
       <Image src="/assets/landing/hero.jpg" alt="Painted dusk scene at the fault site: the crane and bucket-truck turret, Dispatch Don, a dirty-connector blob and the squirrel boss" fittingType="fill" className="absolute inset-0 h-full w-full"/>
       {/* Dark gradient overlay: keeps the title and buttons legible over the bright dusk sky at every crop. */}
       <div className="absolute inset-0 bg-gradient-to-t from-game-bg via-game-bg/70 to-game-bg/20"/>
-      <div className="relative mx-auto flex max-w-3xl flex-col items-center px-5 py-16 text-center sm:py-20 lg:py-24">
+      <div className="relative mx-auto flex max-w-3xl flex-col items-center px-5 py-10 text-center sm:py-16 lg:py-24">
         <Logo/>
         <p className="mt-8 max-w-lg text-lg leading-relaxed text-game-ink/90 sm:text-xl">The job site has gone feral. Dispatch says it’s a quick fix. Dispatch is fibbing.</p>
         <p className="mt-4 font-bold text-game-signal">Eight characters. One van. Absolutely no sensible bend radius.</p>

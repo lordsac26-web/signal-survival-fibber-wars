@@ -8,7 +8,7 @@ import { resumeAudio } from '@/game/audio';
 // Guest session: an in-memory mirror of the solo flow with no storage, no
 // profile, no backend and no cloud scores. Every screen transition is guarded
 // by the current screen so a double tap can never double-advance a run.
-export default function useGuestSession({ reducedMotion = false, initials = '' } = {}) {
+export default function useGuestSession({ reducedMotion = false, initials = '', experiments = null } = {}) {
   const [screen, setScreen] = useState('menu');
   const [run, setRun] = useState(null);
   const [result, setResult] = useState(null);
@@ -23,12 +23,12 @@ export default function useGuestSession({ reducedMotion = false, initials = '' }
 
   const start = useCallback((characterId, quick = false) => {
     resumeAudio();
-    const next = createGuestRun(characterId, { quick, reducedMotion });
+    const next = createGuestRun(characterId, { quick, reducedMotion, experiments });
     current.current = next;
     setRun(next);
     setResult(null);
     navigate('game');
-  }, [reducedMotion, navigate]);
+  }, [reducedMotion, experiments, navigate]);
 
   const finish = useCallback(next => {
     if (screenRef.current !== 'game') return;

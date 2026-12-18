@@ -11,7 +11,7 @@ export default function GuestTechCard({ character, onStart, reducedMotion = fals
   const [demo, setDemo] = useState(false);
   const card = techIdCard(character);
   return (
-    <article className="flex flex-col rounded-2xl border-2 border-game-signal/30 bg-game-panel p-4">
+    <article className="flex flex-col rounded-2xl border-2 border-game-signal/30 bg-game-panel p-4 transition-transform duration-200 motion-safe:hover:-translate-y-0.5">
       <div className="flex items-center gap-3">
         <CharacterPortrait character={character} />
         <div className="min-w-0">
