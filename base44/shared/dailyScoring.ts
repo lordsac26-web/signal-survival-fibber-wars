@@ -80,6 +80,25 @@ export function waveMaxActive(wave) {
   return Math.min(14, 6 + steps) + Math.min(4, steps);
 }
 
+// Server-authoritative wall-clock budget: how many seconds of real time have
+// actually elapsed since the submitted UTC day began. A run cannot have lasted
+// longer than the day itself, so this is a bound the client cannot forge.
+// Returns null for day keys that are neither today nor inside the midnight
+// grace window (nothing to compare against).
+export function serverElapsedBudgetSec(dayKey, now = new Date()) {
+  const today = utcDayKey(now);
+  if (dayKey === today) {
+    const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return Math.max(0, Math.floor((now.getTime() - midnight) / 1000));
+  }
+  const inGrace = now.getUTCHours() === 0 && now.getUTCMinutes() < MIDNIGHT_GRACE_MINUTES;
+  if (inGrace && dayKey === previousUtcDayKey(now)) {
+    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1);
+    return Math.max(0, Math.floor((now.getTime() - start) / 1000));
+  }
+  return null;
+}
+
 export function dailyPlausibilityBounds(waveReached, runDurationSec) {
   const w = Math.max(1, Math.floor(Number(waveReached) || 1));
   let completedDuration = 0;
@@ -107,7 +126,10 @@ export function dailyPlausibilityBounds(waveReached, runDurationSec) {
   return { minDurationSec, maxDurationSec, maxKills, maxKillsByWave, maxKillsByTime };
 }
 
-export function evaluateDailySubmission({ dayKey, characterId, waveReached, kills, runDurationSec }) {
+// `now` is opt-in: when the server passes it, telemetry is also checked against
+// real elapsed wall-clock time for that UTC day. Pure callers (tests, client
+// mirrors) omit it and get the curve-only checks.
+export function evaluateDailySubmission({ dayKey, characterId, waveReached, kills, runDurationSec, now = null }) {
   const reasons = [];
   const w = Number(waveReached);
   const k = Number(kills);
@@ -125,6 +147,15 @@ export function evaluateDailySubmission({ dayKey, characterId, waveReached, kill
     if (dur < bounds.minDurationSec) reasons.push('duration_too_short');
     if (dur > bounds.maxDurationSec) reasons.push('duration_too_long');
     if (Number.isInteger(k) && k > bounds.maxKills) reasons.push('kills_exceed_bound');
+  }
+
+  // Wall-clock bound: the run cannot be longer than the day has existed. This
+  // rejects fabricated durations outright instead of merely flagging them.
+  if (now) {
+    const budget = serverElapsedBudgetSec(dayKey, now);
+    if (budget !== null && Number.isFinite(dur) && dur > budget + 5) {
+      reasons.push('duration_exceeds_server_elapsed');
+    }
   }
 
   return {

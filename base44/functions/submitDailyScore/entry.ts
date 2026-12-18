@@ -65,14 +65,34 @@ export default async function(req) {
     }
 
     const roundedDuration = Math.max(0, Math.round(runDurationSec));
+    const sanity = evaluateDailySubmission(
+      {
+        dayKey,
+        characterId,
+        waveReached,
+        kills,
+        runDurationSec: roundedDuration
+      },
+      // `now` turns on the server wall-clock bound: a claimed run can never be
+      // longer than the UTC day has actually existed.
+      now
+    );
+
+    // TRUST BOUNDARY: client telemetry is untrusted input, not proof of play.
+    // Impossible or time-inconsistent values are REJECTED (no row is written,
+    // so nothing can be ranked), never stored as a flagged-but-scored entry.
+    if (sanity.reasons.length > 0) {
+      return Response.json(
+        {
+          error: 'Run telemetry failed server-side verification and was not ranked.',
+          rejected: true,
+          reasons: sanity.reasons
+        },
+        { status: 422 }
+      );
+    }
+
     const score = computeDailyScore({ waveReached, kills, runDurationSec: roundedDuration });
-    const sanity = evaluateDailySubmission({
-      dayKey,
-      characterId,
-      waveReached,
-      kills,
-      runDurationSec: roundedDuration
-    });
 
     const record = await base44.asServiceRole.entities.DailyScore.create({
       dayKey,
@@ -84,7 +104,8 @@ export default async function(req) {
       score,
       runDurationSec: roundedDuration,
       submittedAt: now.toISOString(),
-      flagged: sanity.flagged
+      // Only verified telemetry reaches storage, so rows are never flagged.
+      flagged: false
     });
 
     // Race-condition guard: if two concurrent requests inserted rows for the
@@ -120,7 +141,7 @@ export default async function(req) {
 
     return Response.json({
       ok: true,
-      flagged: sanity.flagged,
+      flagged: false,
       entry: {
         dayKey: record.dayKey,
         displayName: record.displayName,
