@@ -3,6 +3,8 @@ import CharacterPortrait from '@/components/game/CharacterPortrait';
 import GameButton from '@/components/game/GameButton';
 import { STAT_INFO, charStatText } from '@/game/data/stats';
 import { techIdCard } from '@/game/guest/guestRoster';
+import { VETERAN_ID } from '@/game/guest/veteranLines';
+import PartyIdCard from '@/components/game/PartyIdCard';
 
 // Employee ID card for the guest roster: animated idle portrait, department,
 // quote, three headline stat bars with the exact value beside each bar, an
@@ -12,15 +14,21 @@ export default function GuestTechCard({ character, onStart, reducedMotion = fals
   const card = techIdCard(character);
   return (
     <article className="flex flex-col rounded-2xl border-2 border-game-signal/30 bg-game-panel p-4 transition-transform duration-200 motion-safe:hover:-translate-y-0.5">
-      <div className="flex items-center gap-3">
-        <CharacterPortrait character={character} />
-        <div className="min-w-0">
-          <p className="text-[10px] font-black uppercase tracking-[.2em] text-game-warm">Employee ID</p>
-          <h3 className="font-heading text-lg font-bold leading-tight">{character.name}</h3>
-          <p className="truncate text-xs text-game-muted">{card.department}</p>
-        </div>
-      </div>
-      <p className="mt-2 text-sm italic leading-snug text-game-signal">“{card.quote}”</p>
+      {character.id === VETERAN_ID ? (
+        <PartyIdCard />
+      ) : (
+        <>
+          <div className="flex items-center gap-3">
+            <CharacterPortrait character={character} />
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-[.2em] text-game-warm">Employee ID</p>
+              <h3 className="font-heading text-lg font-bold leading-tight">{character.name}</h3>
+              <p className="truncate text-xs text-game-muted">{card.department}</p>
+            </div>
+          </div>
+          <p className="mt-2 text-sm italic leading-snug text-game-signal">“{card.quote}”</p>
+        </>
+      )}
 
       <div className="mt-3 space-y-1.5">
         {card.bars.map(bar => (

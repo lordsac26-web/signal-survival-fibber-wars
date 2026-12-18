@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import useGuestSession from '@/game/guest/useGuestSession';
 import { loadGuestPrefs, saveGuestPrefs, loadGuestScores, renameGuestScore } from '@/game/guest/guestStorage';
 import { nextDispatchLine } from '@/game/guest/dispatchRadio';
-import { VETERAN_LINES, VETERAN_ID, veteranFallbackDue } from '@/game/guest/veteranLines';
+import { VETERAN_ID } from '@/game/guest/veteranLines';
+import { CUES, WAVE_CUES, CLOSE_OUT } from '@/game/guest/dispatchDialogue';
+import { guestRunOutcome } from '@/game/guest/guestRules';
+import { loadPartyAtlas } from '@/game/art/partyArt';
 import useRadio from '@/game/guest/useRadio';
 import GameArena from '@/components/game/GameArena';
 import UpgradeScreen from '@/components/game/UpgradeScreen';
@@ -25,14 +28,26 @@ export default function GuestShell() {
   const [prefs, setPrefs] = useState(() => loadGuestPrefs());
   const [scores, setScores] = useState(() => loadGuestScores());
   const [intro, setIntro] = useState(null);
-  const radio = useRadio({ cooldownMs: 9000 });
-  const veteranSaid = useRef({ select: false, dispatch: false, swap: false });
+  const [queueTick, setQueueTick] = useState(0);
+  const { cue, say, clear } = useRadio({ cooldownMs: 9000, holdMs: 3400 });
   const cursor = useRef(0);
   const introTimer = useRef(null);
+  // Ordered Dispatch beats (Field Kit 0030): one caption at a time, each cue
+  // once per shift, and the Veteran's lines only when he works the ticket.
+  const queue = useRef([]);
+  const seen = useRef(new Set());
+  const veteran = useRef(false);
+  const announcedWave = useRef(-1);
+  const firstContact = useRef(false);
+  const wave = useRef(1);
 
   const s = useGuestSession({ reducedMotion: prefs.reducedMotion, initials: prefs.initials, experiments: prefs.experiments });
   const run = s.run;
   const isVeteran = run?.character?.id === VETERAN_ID;
+
+  // One preload for the party atlas. Missing art is cosmetic only: every draw
+  // helper reports failure and the shift still plays.
+  useEffect(() => { loadPartyAtlas(); }, []);
 
   const updatePrefs = useCallback(next => {
     setPrefs(saveGuestPrefs(next));
@@ -40,26 +55,63 @@ export default function GuestShell() {
 
   useEffect(() => () => { if (introTimer.current) clearTimeout(introTimer.current); }, []);
 
+  const enqueue = useCallback(ids => {
+    let added = false;
+    for (const id of ids || []) {
+      const next = CUES[id];
+      if (!next) continue;
+      if (next.speaker === 'veteran' && !veteran.current) continue;
+      if (seen.current.has(id)) continue;
+      seen.current.add(id);
+      queue.current.push(id);
+      added = true;
+    }
+    if (added) setQueueTick(t => t + 1);
+  }, []);
+
+  // Drain one cue at a time: a beat only starts once the slot is empty, so two
+  // captions can never overlap.
+  useEffect(() => {
+    if (cue || !queue.current.length) return;
+    const next = CUES[queue.current.shift()];
+    if (next) say(next.text, { force: true, tone: next.speaker === 'veteran' ? 'veteran' : 'radio' });
+  }, [cue, say, queueTick]);
+
   const sayDispatch = useCallback((force = false) => {
     const pick = nextDispatchLine(cursor.current, Math.random);
     cursor.current = pick.cursor;
-    radio.say(pick.line, { force });
-  }, [radio]);
+    say(pick.line, { force });
+  }, [say]);
+
+  const resetBeats = useCallback(() => {
+    queue.current = [];
+    seen.current = new Set();
+    announcedWave.current = -1;
+    firstContact.current = false;
+    wave.current = 1;
+    clear();
+  }, [clear]);
+
+  useEffect(() => { veteran.current = isVeteran; }, [isVeteran]);
 
   const startRun = useCallback((characterId, quick) => {
-    veteranSaid.current = { select: false, dispatch: false, swap: false };
+    resetBeats();
+    veteran.current = characterId === VETERAN_ID;
     updatePrefs({ ...loadGuestPrefs(), lastTech: characterId });
     s.start(characterId, quick);
-    if (characterId === VETERAN_ID) {
-      veteranSaid.current.select = true;
-      radio.say(VETERAN_LINES.select, { force: true, tone: 'veteran' });
-    } else {
-      sayDispatch(true);
-    }
-  }, [radio, s, sayDispatch, updatePrefs]);
+  }, [resetBeats, s, updatePrefs]);
 
-  // Engine events: boss intros, Dispatch callbacks, the Veteran's wave-4
-  // fallback line. Nothing here talks over the Veteran's victory card.
+  // Wave intake: the ordered beats for the wave that just opened.
+  useEffect(() => {
+    if (s.screen !== 'game' || !run) return;
+    wave.current = run.wave;
+    if (announcedWave.current === run.wave) return;
+    announcedWave.current = run.wave;
+    firstContact.current = false;
+    enqueue(WAVE_CUES[run.wave]?.onWaveStart);
+  }, [s.screen, run, enqueue]);
+
+  // Engine events: boss intros, the first-contact beat, ambient chatter.
   const onGameEvent = useCallback(event => {
     if (!event) return;
     if (event.type === 'bossSpawn') {
@@ -69,51 +121,48 @@ export default function GuestShell() {
       introTimer.current = setTimeout(() => setIntro(null), 2600);
       return;
     }
-    if (event.type === 'ownedKill' && isVeteran && !veteranSaid.current.dispatch) {
-      // A Dispatch callback lands on a kill beat; the Veteran answers it.
-      if (Math.random() < 0.22) {
-        veteranSaid.current.dispatch = true;
-        radio.say(VETERAN_LINES.dispatch, { tone: 'veteran' });
-      }
+    if (event.type !== 'ownedKill') return;
+    if (!firstContact.current) {
+      // First impairment of the wave: the bark, then Dispatch's answer to it.
+      firstContact.current = true;
+      const beats = WAVE_CUES[wave.current] || {};
+      enqueue([...(beats.onFirstContact || []), ...(beats.afterPlayerBark || [])]);
       return;
     }
-    if (event.type === 'ownedKill' && Math.random() < 0.06) sayDispatch(false);
-  }, [isVeteran, radio, sayDispatch]);
+    // Ambient chatter only when no scripted beat is waiting or showing.
+    if (queue.current.length || cue) return;
+    if (Math.random() < 0.06) sayDispatch(false);
+  }, [cue, enqueue, sayDispatch]);
 
-  // Wave 4 fallback: if the Veteran never swapped or rerolled, he says it anyway.
-  useEffect(() => {
-    if (!run || s.screen !== 'game') return;
-    if (!veteranFallbackDue({ characterId: run.character?.id, wave: run.wave, said: veteranSaid.current })) return;
-    veteranSaid.current.swap = true;
-    radio.say(VETERAN_LINES.swap, { force: true, tone: 'veteran' });
-  }, [run?.wave, run?.character?.id, s.screen, radio]);
+  // Every wave exit is a scripted beat: the clear line between waves, the
+  // close-out after the last one.
+  const onFinish = useCallback(next => {
+    const outcome = guestRunOutcome(next);
+    if (outcome === 'continue') {
+      enqueue(WAVE_CUES[next.wave]?.onWaveClear);
+    } else {
+      const closeOut = [...CLOSE_OUT];
+      // A Veteran win carries the final line on the work order, so the radio
+      // stops at CLOSE-3: the line is shown exactly once, and never on a loss.
+      if (outcome === 'win' && next.character?.id === VETERAN_ID) closeOut.pop();
+      enqueue(closeOut);
+    }
+    s.finish(next);
+  }, [enqueue, s]);
 
-  // Dispatch chatter when a shop break opens, so the van feels alive. Guarded
-  // by the wave number so a re-render can never re-trigger it.
+  // Shop chatter, only when the caption slot is free.
   const announcedShopWave = useRef(-1);
   useEffect(() => {
     if (s.screen !== 'shop' || !run) return;
     if (announcedShopWave.current === run.wave) return;
+    if (queue.current.length || cue) return;
     announcedShopWave.current = run.wave;
     if (run.guestWorkOrder) {
-      radio.say(`Work order: ${run.guestWorkOrder.title} — ${run.guestWorkOrder.brief} Bonus reroll credit added.`, { force: true });
-      return;
-    }
-    if (isVeteran && !veteranSaid.current.dispatch && Math.random() < 0.5) {
-      veteranSaid.current.dispatch = true;
-      radio.say(VETERAN_LINES.dispatch, { force: true, tone: 'veteran' });
+      say(`Work order: ${run.guestWorkOrder.title} — ${run.guestWorkOrder.brief} Bonus reroll credit added.`, { force: true });
       return;
     }
     sayDispatch(true);
-  }, [s.screen, run?.wave, isVeteran, radio, sayDispatch]);
-
-  const onShopAction = useCallback(event => {
-    if (isVeteran && (event.type === 'reroll' || (event.type === 'buy' && event.replaceId))) {
-      veteranSaid.current.swap = true;
-      radio.say(VETERAN_LINES.swap, { force: true, tone: 'veteran' });
-    }
-    s.shopAction(event);
-  }, [isVeteran, radio, s]);
+  }, [s.screen, run, cue, say, sayDispatch]);
 
   const onInitials = useCallback(value => {
     if (!s.result?.at) return;
@@ -122,32 +171,49 @@ export default function GuestShell() {
     updatePrefs({ ...prefs, initials: value });
   }, [s.result, prefs, updatePrefs]);
 
-  const overlay = <><DispatchRadio cue={radio.cue} /><BossIntro intro={intro} reducedMotion={prefs.reducedMotion} /></>;
+  const overlay = <><DispatchRadio cue={cue} /><BossIntro intro={intro} reducedMotion={prefs.reducedMotion} /></>;
+  const caption = <DispatchRadio cue={cue} fixed />;
 
   if (s.screen === 'game' && run) {
     return (
       <GameArena
         key={`${run.runId}-${run.wave}`}
         run={run}
-        onFinish={s.finish}
+        onFinish={onFinish}
         onGameEvent={onGameEvent}
         overlay={overlay}
       />
     );
   }
   if (s.screen === 'upgrade' && run) {
-    return <UpgradeScreen key={`${run.wave}-${run.level}`} run={run} onPick={s.upgrade} onReroll={s.reroll} onSkip={s.skip} />;
+    return (
+      <>
+        {caption}
+        <UpgradeScreen key={`${run.wave}-${run.level}`} run={run} onPick={s.upgrade} onReroll={s.reroll} onSkip={s.skip} />
+      </>
+    );
   }
   if (s.screen === 'shop' && run) {
     return (
       <>
-        <DispatchRadio cue={radio.cue} fixed />
-        <ShopScreen run={run} guest onAction={onShopAction} onContinue={s.nextWave} onProfile={s.passNext} />
+        {caption}
+        <ShopScreen run={run} guest onAction={s.shopAction} onContinue={s.nextWave} onProfile={s.passNext} />
       </>
     );
   }
   if (s.screen === 'summary') {
-    return <GuestSummary result={s.result} scores={scores} onReplay={s.replay} onPassNext={s.passNext} onInitials={onInitials} />;
+    return (
+      <>
+        {caption}
+        <GuestSummary
+          result={s.result}
+          scores={scores}
+          onReplay={() => { resetBeats(); s.replay(); }}
+          onPassNext={() => { resetBeats(); s.passNext(); }}
+          onInitials={onInitials}
+        />
+      </>
+    );
   }
   return (
     <GuestMenu

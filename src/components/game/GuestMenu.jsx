@@ -4,7 +4,6 @@ import SiteNav from '@/components/game/SiteNav';
 import GameButton from '@/components/game/GameButton';
 import GuestTechCard from '@/components/game/GuestTechCard';
 import { CHARACTERS } from '@/game/data/characters';
-import { KEEPSAKE } from '@/game/guest/guestWorkOrder';
 import { QUICK_WAVES } from '@/game/guest/guestRules';
 
 // Signed-out landing for the party: Temporary Contractor path plus the
@@ -107,7 +106,7 @@ export default function GuestMenu({ prefs, onPrefs, scores, onStart, onStartQuic
               <li><b className="text-game-ink">Deploy:</b> Q places a structure, C cycles them (buttons on touch).</li>
               <li><b className="text-game-ink">Stats:</b> Tab / Esc, or the clipboard button.</li>
             </ul>
-            <p className="mt-3 text-xs text-game-muted">Van detail: the passenger mirror is held on with a work order. Keepsake: <b className="text-game-warm">{KEEPSAKE.name}</b> — {KEEPSAKE.text}</p>
+            <p className="mt-3 text-xs text-game-muted">Van detail: the passenger mirror is held on with a work order.</p>
             <Link to="/field-guide" className="mt-3 inline-flex min-h-11 items-center font-bold text-game-signal">Read the Field Guide →</Link>
           </div>
         </div>

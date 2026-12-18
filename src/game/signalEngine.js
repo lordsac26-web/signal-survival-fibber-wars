@@ -55,6 +55,7 @@ import { PIN,createPinState,stepPin,sidestepVelocity } from '@/game/combat/bossA
 import { stepCoopPeers, drawCoopPeers, syncAuthoritativeCoopWorld } from '@/game/multiplayer/coopArenaSync';
 import drawEnemyBody from '@/game/art/drawEnemyBody';
 import enemyVisibilityDebug from '@/game/multiplayer/enemyVisibilityDebug';
+import { PARTY_RECTS, FX_DURATION_MS, drawFxFrame, drawPedestal } from '@/game/art/partyArt';
 
 const TYPES=Object.keys(ENEMIES),STEP=1/60,MAX_DT=.033;
 const clamp=(n,a,b)=>n<a?a:n>b?b:n;
@@ -101,7 +102,7 @@ export function createSignalEngine(canvas,run,input,cb,paused={current:false},ch
  const areaFx={life:0,x:0,y:0,reach:0,angle:0,half:Math.PI,color:'#fff',limit:Infinity,originX:0,originY:0};
  const enemies=new ObjectPool(650,i=>({poolIndex:i,active:false,x:0,y:0,hp:0,r:10,lastShot:-1}));
  const shots=new ObjectPool(320,i=>({poolIndex:i,active:false,x:0,y:0,prevX:0,prevY:0,originX:0,originY:0,maxReach:0,remaining:0,traveled:0,vx:0,vy:0,r:5,life:0,id:0,pen:0,mortar:false,pattern:'projectile',boom:false}));
- const particles=new ObjectPool(300,i=>({poolIndex:i,active:false,x:0,y:0,vx:0,vy:0,life:0,color:'#fff'}));
+ const particles=new ObjectPool(300,i=>({poolIndex:i,active:false,x:0,y:0,vx:0,vy:0,life:0,color:'#fff',strip:null,age:0}));
  const pickups=new ObjectPool(650,i=>({poolIndex:i,active:false,x:0,y:0,value:1}));
  const numbers=new ObjectPool(48,i=>({poolIndex:i,active:false,x:0,y:0,life:0,value:0,crit:false}));
  const foeShots=new ObjectPool(64,i=>({poolIndex:i,active:false,x:0,y:0,prevX:0,prevY:0,vx:0,vy:0,r:6,remaining:0,traveled:0,life:0,damage:0,color:'#a16207',pattern:'foe',ring:false,rock:false}));
@@ -142,7 +143,11 @@ let time=duration,signal=run.signal,earnedSignal=run.earnedSignal||0,kills=run.k
  function updateCamera(){camX=Math.round(clamp(p.x-viewW/2,0,Math.max(0,W-viewW)));camY=Math.round(clamp(p.y-viewH/2,0,Math.max(0,H-viewH)))}
  function publishReach(){cb.reach?.({viewport:{...viewport},weaponRanges:run.weapons.map(w=>effectiveRange(weaponOf(w),run,viewport)),signatureReach:signatureWeapon?effectiveRange(signatureWeapon,run,viewport):0})}
  function resize(){const r=canvas.getBoundingClientRect();scale=Math.max(1,r.width/W,r.height/H);updateVisibleViewport(viewport,r.width,r.height,scale);viewW=viewport.width;viewH=viewport.height;dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);ctx.imageSmoothingEnabled=true;grid.resize(W,H);if(!p.x){p.x=W/2;p.y=H/2}updateCamera();publishReach()}
- function particle(x,y,color,count){if(lowFx)count=Math.min(2,count);for(let i=0;i<count;i++){let q=particles.acquire();if(!q){q=particles.items[(shotId+i)%particles.items.length];}q.x=x;q.y=y;q.vx=(Math.random()-.5)*150;q.vy=(Math.random()-.5)*150;q.life=.42;q.color=color}}
+ function particle(x,y,color,count){if(lowFx)count=Math.min(2,count);for(let i=0;i<count;i++){let q=particles.acquire();if(!q){q=particles.items[(shotId+i)%particles.items.length];}q.x=x;q.y=y;q.vx=(Math.random()-.5)*150;q.vy=(Math.random()-.5)*150;q.life=.42;q.color=color;q.strip=null}}
+ // PARTY FX (Field Kit 0030): critical, shield-break and signal-pickup strips
+ // reuse the pooled particle slots, so there is no per-hit allocation and no
+ // per-frame React work. Reduced motion draws nothing at all.
+ function partyFx(strip,x,y){if(run.reducedMotion||!strip)return;const q=particles.acquire();if(!q)return;q.strip=strip;q.age=0;q.x=x;q.y=y;q.vx=0;q.vy=0;q.life=FX_DURATION_MS/1000;q.color='#fff'}
  function damageNumber(x,y,value,crit){if(performance.now()-lastNumber<45)return;lastNumber=performance.now();let n=numbers.acquire();if(!n)return;n.x=x;n.y=y;n.life=.55;n.value=Math.round(value);n.crit=crit}
  // CASH MONEY: while the clone's signature timer runs, every enemy Signal drop
 // (including lucky bonus drops) pays double.
@@ -161,7 +166,7 @@ function kill(e){if(!e.active)return;if(e.boss&&run.quickBoss)time=0;const split
  // dirty impairments; instakill fails the inspection instantly; lifeSteal is
  // % of damage dealt returned as HP; knockback (item stat + crit special) shoves.
  // NOTE: hit() multiplies by run.damage — callers pass UN-multipled base damage.
- function hit(e,base,color,melee=false){if(!e.active)return;const crit=combatRng()<(run.crit||0);let shieldHit=false;let amount=base*run.damage*(crit?2:1)*(1+(run.spliceQuality||0)*.004);if(e.dirty)amount*=1+(run.cleanliness||0)*.01;if(!e.boss&&combatRng()<(run.instakill||0)){amount=e.hp+(e.shield||0)+1;cb.flash('FIBBER DUMP!')}if(e.shield>0){const absorbed=Math.min(e.shield,amount);e.shield-=absorbed;const overflow=amount-absorbed;if(overflow>0)e.hp-=overflow;if(absorbed>0)shieldHit=true}else e.hp-=amount;damageDealt+=amount;queryHits++;particle(e.x,e.y,shieldHit?'#7dd3fc':color,crit?8:2);damageNumber(e.x,e.y,amount,crit);if(crit){const kb=((run.critKnockback||0)+(run.knockback||0))*(1-Math.min(1,e.knockbackResist||0));if(kb){const a=Math.atan2(e.y-p.y,e.x-p.x);e.x+=Math.cos(a)*kb*8;e.y+=Math.sin(a)*kb*8}slow=.04;addShake(3)}if(run.lifeSteal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+amount*run.lifeSteal);healed+=p.hp-before}if(e.hp<=0)kill(e)}
+ function hit(e,base,color,melee=false){if(!e.active)return;const crit=combatRng()<(run.crit||0);let shieldHit=false;let amount=base*run.damage*(crit?2:1)*(1+(run.spliceQuality||0)*.004);if(e.dirty)amount*=1+(run.cleanliness||0)*.01;if(!e.boss&&combatRng()<(run.instakill||0)){amount=e.hp+(e.shield||0)+1;cb.flash('FIBBER DUMP!')}if(e.shield>0){const absorbed=Math.min(e.shield,amount);e.shield-=absorbed;const overflow=amount-absorbed;if(overflow>0)e.hp-=overflow;if(absorbed>0)shieldHit=true;if(e.shield<=0)partyFx('shieldBreak',e.x,e.y)}else e.hp-=amount;damageDealt+=amount;queryHits++;particle(e.x,e.y,shieldHit?'#7dd3fc':color,crit?8:2);damageNumber(e.x,e.y,amount,crit);if(crit)partyFx('critical',e.x,e.y);if(crit){const kb=((run.critKnockback||0)+(run.knockback||0))*(1-Math.min(1,e.knockbackResist||0));if(kb){const a=Math.atan2(e.y-p.y,e.x-p.x);e.x+=Math.cos(a)*kb*8;e.y+=Math.sin(a)*kb*8}slow=.04;addShake(3)}if(run.lifeSteal){const before=p.hp;p.hp=Math.min(p.maxHp,p.hp+amount*run.lifeSteal);healed+=p.hp-before}if(e.hp<=0)kill(e)}
  // Shared player-damage path: contact and the boss's FEC pellets both funnel
  // through armor, dodge, signalStrength and the hurt flash.
  function clearOutage(){specialTimer=0;if(spriteState){spriteState.special=0;spriteState.heal=0}}
@@ -586,9 +591,9 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
    if(meeting.active){/* declined */}
    else if(run.firstHitBlocked&&!firstBlockUsed){firstBlockUsed=true;cb.flash('FIRST HIT POLITELY DECLINED');p.inv=.55}
    else{damagePlayer(e.damage);p.inv=.55}}}
-  for(let i=0;i<pickups.items.length;i++){const d=pickups.items[i];if(!d.active)continue;const dd=distance(p,d);if(dd<120*(run.character.pickupScale||1)){d.x+=(p.x-d.x)*dt*7;d.y+=(p.y-d.y)*dt*7}if(dd<p.r+10){signal+=d.value;earnedSignal+=d.value;xp+=d.value*TUNING.xpPickupFactor*(run.xpScale||1);xpEarnedWave+=d.value*TUNING.xpPickupFactor*(run.xpScale||1);sfx('pickup');pickups.release(d);while(xp>=levelCostFor(run.level+levels)){xp-=levelCostFor(run.level+levels);levels++;sfx('level');cb.flash('SIGNAL LEVEL UP!')}}}
+  for(let i=0;i<pickups.items.length;i++){const d=pickups.items[i];if(!d.active)continue;const dd=distance(p,d);if(dd<120*(run.character.pickupScale||1)){d.x+=(p.x-d.x)*dt*7;d.y+=(p.y-d.y)*dt*7}if(dd<p.r+10){signal+=d.value;earnedSignal+=d.value;xp+=d.value*TUNING.xpPickupFactor*(run.xpScale||1);xpEarnedWave+=d.value*TUNING.xpPickupFactor*(run.xpScale||1);sfx('pickup');partyFx('signal',d.x,d.y);pickups.release(d);while(xp>=levelCostFor(run.level+levels)){xp-=levelCostFor(run.level+levels);levels++;sfx('level');cb.flash('SIGNAL LEVEL UP!')}}}
   for(let i=0;i<wrecks.items.length;i++){const w=wrecks.items[i];if(!w.active)continue;w.t+=dt;if(w.t>=w.dur)wrecks.release(w)}
-  for(let i=0;i<particles.items.length;i++){const q=particles.items[i];if(!q.active)continue;q.x+=q.vx*dt;q.y+=q.vy*dt;q.vx*=.94;q.vy*=.94;q.life-=dt;if(q.life<=0)particles.release(q)}for(let i=0;i<numbers.items.length;i++){const n=numbers.items[i];if(!n.active)continue;n.y-=25*dt;n.life-=dt;if(n.life<=0)numbers.release(n)}if(soundClock<=0){for(let i=0;i<enemies.items.length;i++){const e=enemies.items[i];if(e.active){sfx(e.sound);break}}soundClock=.35+Math.random()*.35}
+  for(let i=0;i<particles.items.length;i++){const q=particles.items[i];if(!q.active)continue;q.x+=q.vx*dt;q.y+=q.vy*dt;q.vx*=.94;q.vy*=.94;q.age+=dt;q.life-=dt;if(q.life<=0)particles.release(q)}for(let i=0;i<numbers.items.length;i++){const n=numbers.items[i];if(!n.active)continue;n.y-=25*dt;n.life-=dt;if(n.life<=0)numbers.release(n)}if(soundClock<=0){for(let i=0;i<enemies.items.length;i++){const e=enemies.items[i];if(e.active){sfx(e.sound);break}}soundClock=.35+Math.random()*.35}
   if((p.hp<=0||time<=0)&&!over){over=true;if(charId==='isr')clearOutage();
   // DEATH SEQUENCE: on a player defeat the Admin plays his 6th-row collapse
   // strip briefly (any key skips it) before the unchanged game-over flow.
@@ -618,6 +623,10 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
  const PEDESTAL_SPOT=Object.freeze({x:Math.round(W*0.17),y:Math.round(H*0.80)});
  function drawPedestalScenery(){
   const x=PEDESTAL_SPOT.x,y=PEDESTAL_SPOT.y;
+  // Party atlas pedestal: pure scenery, never inserted into the spatial hash,
+  // never collided with. The bullet-hole variant is the wave-2 incident. The
+  // procedural art below stays as the fallback when the atlas is missing.
+  if(drawPedestal(ctx,x,y,run.wave>=2))return;
   ctx.save();ctx.globalAlpha=.5;
   ctx.fillStyle='#3f3f46';ctx.fillRect(x-10,y-15,20,13);
   ctx.fillStyle='#52525b';ctx.fillRect(x-12,y-3,24,4);
@@ -736,7 +745,7 @@ if(ix||iy)heading=Math.atan2(iy,ix);updateCamp(camp,p,dt);
   }
   for(let i=0;i<shots.items.length;i++){const s=shots.items[i];if(s.active&&s.x>camX-28&&s.x<camX+viewW+28&&s.y>camY-28&&s.y<camY+viewH+28)drawProjectile(ctx,s)}
   for(let i=0;i<foeShots.items.length;i++){const s=foeShots.items[i];if(s.active&&s.x>camX-28&&s.x<camX+viewW+28&&s.y>camY-28&&s.y<camY+viewH+28){if(s.rock)drawDitchRock(ctx,ditchArt,s);else if(s.ring&&bendArtDef)drawBendRing(ctx,bendArtDef,s);else drawProjectile(ctx,s)}}
-  for(let i=0;i<particles.items.length;i++){const q=particles.items[i];if(q.active&&q.x>=camX&&q.x<=camX+viewW&&q.y>=camY&&q.y<=camY+viewH){ctx.globalAlpha=Math.max(0,q.life*2);ctx.fillStyle=q.color;ctx.fillRect(Math.round(q.x),Math.round(q.y),3,3)}}ctx.globalAlpha=1;
+  for(let i=0;i<particles.items.length;i++){const q=particles.items[i];if(q.active&&q.x>=camX&&q.x<=camX+viewW&&q.y>=camY&&q.y<=camY+viewH){if(q.strip){ctx.globalAlpha=1;drawFxFrame(ctx,PARTY_RECTS[q.strip],q.age*1000,q.x,q.y)}else{ctx.globalAlpha=Math.max(0,q.life*2);ctx.fillStyle=q.color;ctx.fillRect(Math.round(q.x),Math.round(q.y),3,3)}}}ctx.globalAlpha=1;
   for(let i=0;i<numbers.items.length;i++){const n=numbers.items[i];if(!n.active)continue;ctx.fillStyle=n.crit?'#fde047':'#fff';ctx.font=n.crit?'bold 18px Chivo':'bold 13px Chivo';ctx.fillText(n.value,Math.round(n.x),Math.round(n.y))}
   if(run.coop)drawCoopPeers(ctx,run);
   const px=Math.round(p.x),py=Math.round(p.y);

@@ -1,5 +1,6 @@
 // Work-order paperwork for the guest summary. Every billing line is clearly
-// labelled fictional flavour text — no real charges, no real names.
+// labelled fictional flavour text — no real charges, no real names, and no
+// retirement or gift wording anywhere in the guest layer.
 
 export const PERFORMANCE_TITLES = Object.freeze([
   'Technician of the Quarter (Disputed)',
@@ -18,21 +19,6 @@ export const BILLING_LINES = Object.freeze([
   'Fictional billing: 1× squirrel negotiation — $0.00 (declined to negotiate)',
   'Fictional billing: 2× splice cabinet counselling — $0.00 (confidential)',
   'Fictional billing: 1× customer education, advanced — $0.00 (they called back)'
-]);
-
-export const PEDESTAL_LINE =
-  'Work order item: "The bullet hole through the pedestal" — pre-existing, not billable, and still on every form since 1994.';
-
-export const KEEPSAKE = Object.freeze({
-  name: 'The Original',
-  text: 'They don’t make them like this anymore.'
-});
-
-// The Veteran's secret victory chain, shown only for him and only after a win.
-export const VETERAN_VICTORY = Object.freeze([
-  'A Job Well Done',
-  'Service restored. Tools accounted for. No outstanding tickets.',
-  'For once, Dispatch has nothing else for you.'
 ]);
 
 export function performanceTitle(record) {

@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import GameButton from '@/components/game/GameButton';
+import PartyWorkOrder from '@/components/game/PartyWorkOrder';
 import { formatCompact } from '@/game/data/stats';
-import { billingLines, performanceTitle, ticketState, PEDESTAL_LINE, KEEPSAKE, VETERAN_VICTORY } from '@/game/guest/guestWorkOrder';
+import { billingLines, performanceTitle, ticketState } from '@/game/guest/guestWorkOrder';
 import { VETERAN_ID } from '@/game/guest/veteranLines';
 
 // Work-order result: real run numbers first, then clearly-fictional paperwork.
+// The party work order is a Veteran win only, so nothing here can claim a
+// service restoration that did not happen.
 export default function GuestSummary({ result, scores, onReplay, onPassNext, onInitials }) {
   const [dismissed, setDismissed] = useState(false);
   const [initials, setInitials] = useState(result?.initials || '');
   if (!result) return null;
   const veteran = result.characterId === VETERAN_ID;
-  const showSecret = veteran && result.won && !dismissed;
+  const showWorkOrder = veteran && result.won && !dismissed;
   const lines = billingLines(result, 2);
   const commit = value => {
     const next = value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase();
@@ -28,13 +31,13 @@ export default function GuestSummary({ result, scores, onReplay, onPassNext, onI
           {ticketState(result)} · {performanceTitle(result)}
         </p>
 
-        {showSecret && (
-          <div className="mt-4 rounded-2xl border-2 border-amber-300 bg-amber-300/10 p-4">
-            <p className="text-[11px] font-black uppercase tracking-[.25em] text-amber-300">Secret</p>
-            <p className="mt-1 font-heading text-xl font-black text-amber-200">{VETERAN_VICTORY[0]}</p>
-            <p className="mt-2 text-sm text-amber-100">{VETERAN_VICTORY[1]}</p>
-            <p className="mt-1 text-sm font-bold text-amber-200">{VETERAN_VICTORY[2]}</p>
-            <button type="button" onClick={() => setDismissed(true)} className="mt-3 min-h-10 rounded-lg border border-amber-300/60 px-3 text-xs font-bold text-amber-200">Dismiss</button>
+        {showWorkOrder && (
+          <div className="mt-4 rounded-2xl border-2 border-amber-300 bg-amber-300/10 p-3">
+            <PartyWorkOrder />
+            <button type="button" onClick={() => setDismissed(true)}
+              className="mt-2 min-h-10 w-full rounded-lg border border-amber-300/60 px-3 text-xs font-bold text-amber-200">
+              Dismiss
+            </button>
           </div>
         )}
 
@@ -62,8 +65,6 @@ export default function GuestSummary({ result, scores, onReplay, onPassNext, onI
         <div className="mt-4 rounded-xl border border-slate-700 bg-slate-900/60 p-3">
           <p className="text-[11px] font-black uppercase tracking-[.2em] text-slate-400">Paperwork (flavour only, not a real charge)</p>
           {lines.map(line => <p key={line} className="mt-1 text-xs text-slate-300">{line}</p>)}
-          <p className="mt-1 text-xs text-slate-300">{PEDESTAL_LINE}</p>
-          {veteran && <p className="mt-2 text-xs font-bold text-amber-200">Keepsake: {KEEPSAKE.name} — {KEEPSAKE.text}</p>}
         </div>
 
         <div className="mt-5 flex flex-col gap-2 sm:flex-row">
