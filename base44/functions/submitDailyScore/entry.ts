@@ -5,7 +5,7 @@ import {
   isValidSubmittedDayKey
 } from '../../shared/dailyScoring.ts';
 import { verifyDailyRunToken, runTokenElapsedSec, RUN_TOKEN_SKEW_SEC } from '../../shared/dailyRunToken.ts';
-import { configuredDailyRunSecret, getDailyRunSigningKey } from '../../shared/dailyRunKey.ts';
+import { configuredDailyRunSecrets, getDailyRunSigningKey } from '../../shared/dailyRunKey.ts';
 
 function sanitizeDisplayName(user) {
   const raw = String(user?.full_name || user?.email?.split('@')[0] || 'Technician').trim();
@@ -71,11 +71,18 @@ export default async function(req) {
     // A ranked run must be started through startDailyRun; the signed token is
     // bound to this user, day and technician, and the claimed run length can
     // never exceed the real time elapsed since the server issued it.
-    const secret = await getDailyRunSigningKey(base44, configuredDailyRunSecret());
-    if (!secret) {
-      return Response.json({ error: 'Ranked daily runs are not configured.' }, { status: 500 });
+    // Verify against every server-only key the app can hold: either configured
+    // secret, then the stored DailyRunKey record. A run started while the secret
+    // was still propagating between runtimes then still submits.
+    let runToken = null;
+    for (const key of configuredDailyRunSecrets()) {
+      runToken = await verifyDailyRunToken(body?.runToken, key);
+      if (runToken) break;
     }
-    const runToken = await verifyDailyRunToken(body?.runToken, secret);
+    if (!runToken) {
+      const storedKey = await getDailyRunSigningKey(base44, '');
+      if (storedKey) runToken = await verifyDailyRunToken(body?.runToken, storedKey);
+    }
     if (!runToken) {
       return Response.json(
         {

@@ -12,12 +12,25 @@ const FALLBACK_ENTITY = 'DailyRunKey';
 
 // A declared-but-unset secret must never break a ranked run: the read is
 // guarded, so the DailyRunKey fallback still answers when nothing is configured.
-export function configuredDailyRunSecret() {
+function readSecret(name) {
   try {
-    return secrets.get('DAILY_RUN_SECRET') || secrets.get('ACTOR_TOKEN_SECRET') || '';
+    const value = secrets.get(name);
+    return typeof value === 'string' ? value.trim() : '';
   } catch {
     return '';
   }
+}
+
+// Every configured key a token may have been signed with, in preference order.
+// A secret can reach one function's runtime before another's, so a run started
+// under one key must still verify under the other.
+export function configuredDailyRunSecrets() {
+  return [...new Set([readSecret('DAILY_RUN_SECRET'), readSecret('ACTOR_TOKEN_SECRET')].filter(Boolean))];
+}
+
+// The key new ranked runs are signed with.
+export function configuredDailyRunSecret() {
+  return configuredDailyRunSecrets()[0] || '';
 }
 
 function firstRow(result) {
