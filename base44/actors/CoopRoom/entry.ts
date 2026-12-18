@@ -175,6 +175,83 @@ function sanitizeWeapons(charId, rawWeapons, fallbackSeed = 1) {
   return out;
 }
 
+// MOD ALLOWLIST: every stat a co-op client may contribute, with the range a
+// real item, level or catalog entry can reach. Unknown stat names are dropped
+// and values are clamped — the same treatment sanitizeWeapons gives weapon
+// mods — so a modified client can no longer inject instakill:10 or
+// spliceQuality:1e9 into the server-authoritative world.
+const MOD_LIMITS = {
+  maxHp: [-200, 500], speed: [-0.9, 3], damage: [-0.9, 5], attackSpeed: [-0.9, 5], armor: [-50, 100],
+  range: [-0.9, 4], crit: [-0.5, 0.5], regen: [-5, 20], luck: [-100, 500], dodge: [-0.5, 0.5],
+  signalStrength: [-100, 500], spliceQuality: [-100, 500], harvesting: [-100, 500], engineering: [-100, 200],
+  cleanliness: [-100, 500], instakill: [-0.5, 0.5], lifeSteal: [-1, 1], knockback: [-10, 50],
+  pierce: [-5, 10], turretQuality: [-100, 500], cleaningKillsHeal: [-5, 10], bonusSignal: [-1, 1],
+  hitSpeedBoost: [-1, 1], critKnockback: [-10, 50], firstHitBlocked: [-1, 1]
+};
+
+function sanitizeMods(rawMods, maxCount = 8) {
+  if (!Array.isArray(rawMods)) return [];
+  const out = [];
+  for (let i = 0; i < rawMods.length && out.length < maxCount; i++) {
+    const m = rawMods[i];
+    if (!m || typeof m !== 'object') continue;
+    const stat = typeof m.stat === 'string' ? m.stat.slice(0, 24) : '';
+    const limits = MOD_LIMITS[stat];
+    if (!limits) continue;
+    const mod = { stat, value: clamp(m.value ?? 0, limits[0], limits[1]) };
+    // Display-only fields the client's item cards read back; both are bounded
+    // and neither participates in combat math.
+    if (typeof m.label === 'string') mod.label = m.label.slice(0, 32);
+    if (m.drawback === true) mod.drawback = true;
+    out.push(mod);
+  }
+  return out;
+}
+
+// Display fields the co-op UI reads back from seat state. Everything else on a
+// client-sent item is dropped; mods are always rebuilt through sanitizeMods.
+const ITEM_KEYS = [
+  'color', 'rarity', 'tier', 'tierVersion', 'catalogId', 'desc', 'special', 'specialPower',
+  'drawback', 'deploy', 'structure', 'baseId', 'overclockRank', 'tags'
+];
+
+function sanitizeItemEntry(it, index) {
+  if (!it || typeof it !== 'object') return null;
+  const out = {
+    id: String(it.id || `item-${index}`).slice(0, 64),
+    name: String(it.name || 'Field Item').slice(0, 48),
+    icon: String(it.icon || '•').slice(0, 8),
+    stacks: clamp(it.stacks ?? 1, 1, 5),
+    mods: sanitizeMods(it.mods, 8)
+  };
+  for (const key of ITEM_KEYS) {
+    const value = it[key];
+    if (value === undefined || value === null) continue;
+    if (key === 'tags') {
+      if (Array.isArray(value)) out.tags = value.slice(0, 8).map((t) => String(t).slice(0, 24));
+    } else if (key === 'specialPower' || key === 'tier' || key === 'tierVersion' || key === 'overclockRank') {
+      if (Number.isFinite(Number(value))) out[key] = Number(value);
+    } else if (typeof value === 'boolean') {
+      out[key] = value;
+    } else if (typeof value === 'string') {
+      out[key] = value.slice(0, 64);
+    }
+  }
+  return out;
+}
+
+function sanitizeOwnedList(rawList, maxCount, requireStructure = false) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  for (let i = 0; i < rawList.length && out.length < maxCount; i++) {
+    const item = sanitizeItemEntry(rawList[i], i);
+    if (!item) continue;
+    if (requireStructure && !STRUCT_TABLE[item.structure]) continue;
+    out.push(item);
+  }
+  return out;
+}
+
 function computeEffectiveStats(u) {
   const spec = charSpec(u.characterId);
   const stats = { ...spec.stats, cleaningKillsHeal: 0, bonusSignal: 0, hitSpeedBoost: 0, critKnockback: 0, turretQuality: 0, firstHitBlocked: 0 };
@@ -192,6 +269,24 @@ function computeEffectiveStats(u) {
   stats.range = clamp(stats.range, 0.4, 4);
   stats.dodge = clamp(stats.dodge, 0, 0.5);
   stats.crit = clamp(stats.crit, 0, 1);
+  // DEFENSE IN DEPTH: every remaining stat the combat loop reads is bounded
+  // here too, so no item/statMod path can reach impossible values.
+  stats.armor = clamp(stats.armor, -50, 100);
+  stats.regen = clamp(stats.regen, -5, 20);
+  stats.luck = clamp(stats.luck, 0, 500);
+  stats.instakill = clamp(stats.instakill, 0, 0.5);
+  stats.spliceQuality = clamp(stats.spliceQuality, 0, 500);
+  stats.harvesting = clamp(stats.harvesting, 0, 500);
+  stats.engineering = clamp(stats.engineering, 0, 200);
+  stats.cleanliness = clamp(stats.cleanliness, -100, 500);
+  stats.signalStrength = clamp(stats.signalStrength, 0, 500);
+  stats.lifeSteal = clamp(stats.lifeSteal, 0, 1);
+  stats.knockback = clamp(stats.knockback, 0, 50);
+  stats.pierce = clamp(stats.pierce, 0, 10);
+  stats.turretQuality = clamp(stats.turretQuality, 0, 500);
+  stats.cleaningKillsHeal = clamp(stats.cleaningKillsHeal, 0, 10);
+  stats.bonusSignal = clamp(stats.bonusSignal, 0, 1);
+  stats.critKnockback = clamp(stats.critKnockback, 0, 50);
   return stats;
 }
 
@@ -669,15 +764,37 @@ export default class CoopRoom extends Actor {
     if (msg.type === 'init_room' || msg.type === 'join_room') {
       if (typeof msg.roomId === 'string' && msg.roomId.trim() && !this.room.roomId) this.room.roomId = msg.roomId.trim().slice(0, 64);
       if (msg.type === 'init_room' && this.room.phase === 'lobby') {
-        this.room.hostSeat = u.seat;
-        if (!this.room.registryId && typeof msg.registryId === 'string' && /^[a-f0-9]{24}$/i.test(msg.registryId) && (!msg.roomId || msg.registryId === msg.roomId)) {
-          this.room.registryId = msg.registryId;
-          this.room.roomId = msg.registryId;
+        const senderUserId = u.userId || (conn.identity?.type === 'authenticated' ? conn.identity.userId : null);
+        if (senderUserId) u.userId = senderUserId;
+        // HOST AUTHORITY (OWASP A01): init_room may only (re)claim the host seat
+        // for the room's recorded creator — or, in a private room with no
+        // registry record, its first member — and for the seat that is already
+        // host. A guest replaying the handshake can no longer take launch,
+        // arena and reset control away from the Shift Foreman.
+        const claimedRegistry = this.room.registryId || (typeof msg.registryId === 'string' && /^[a-f0-9]{24}$/i.test(msg.registryId) && (!msg.roomId || msg.registryId === msg.roomId) ? msg.registryId : null);
+        if (!this.room.creatorUserId && claimedRegistry) {
+          try {
+            const lobby = await this.client.asServiceRole.entities.CoopLobby.get(claimedRegistry);
+            if (lobby?.created_by_id) this.room.creatorUserId = String(lobby.created_by_id);
+          } catch { /* private room or missing registry record */ }
         }
-        if (typeof msg.title === 'string' && msg.title.trim()) this.room.title = msg.title.trim().slice(0, 48);
-        if (typeof msg.arenaChoice === 'string' && VALID_CHOICES.has(msg.arenaChoice)) {
-          this.room.arenaChoice = msg.arenaChoice;
-          this.room.arenaTheme = resolveArena(this.room.arenaChoice, this.room.seed, this.room.wave, null);
+        const creator = this.room.creatorUserId || null;
+        const mayClaimHost =
+          this.room.hostSeat === u.seat ||
+          (!creator && this.users.size <= 1) ||
+          (!!creator && !!senderUserId && senderUserId === creator);
+        if (mayClaimHost) {
+          this.room.hostSeat = u.seat;
+          if (!creator && senderUserId) this.room.creatorUserId = senderUserId;
+          if (!this.room.registryId && claimedRegistry) {
+            this.room.registryId = claimedRegistry;
+            this.room.roomId = claimedRegistry;
+          }
+          if (typeof msg.title === 'string' && msg.title.trim()) this.room.title = msg.title.trim().slice(0, 48);
+          if (typeof msg.arenaChoice === 'string' && VALID_CHOICES.has(msg.arenaChoice)) {
+            this.room.arenaChoice = msg.arenaChoice;
+            this.room.arenaTheme = resolveArena(this.room.arenaChoice, this.room.seed, this.room.wave, null);
+          }
         }
       } else if (!this.room.registryId && this.room.roomId && /^[a-f0-9]{24}$/i.test(this.room.roomId)) {
         try {
@@ -866,9 +983,11 @@ export default class CoopRoom extends Actor {
       if (this.room.phase !== 'intermission') return;
       if (msg.actionId && this.hasProcessedAction(u, msg.actionId)) return;
       if (Array.isArray(msg.weapons)) u.weapons = sanitizeWeapons(u.characterId, msg.weapons, this.room.seed + u.seat);
-      if (Array.isArray(msg.items)) u.items = msg.items.slice(0, 24);
-      if (Array.isArray(msg.deployables)) u.deployables = msg.deployables.slice(0, 6);
-      if (Array.isArray(msg.statMods)) u.statMods = msg.statMods.slice(0, 24);
+      // Items, statMods and deployables go through the same allowlist + clamp
+      // treatment as weapons: only known stat names with bounded values survive.
+      if (Array.isArray(msg.items)) u.items = sanitizeOwnedList(msg.items, 24);
+      if (Array.isArray(msg.deployables)) u.deployables = sanitizeOwnedList(msg.deployables, 6, true);
+      if (Array.isArray(msg.statMods)) u.statMods = sanitizeOwnedList(msg.statMods, 24);
       u.effStats = computeEffectiveStats(u);
       u.maxHp = u.effStats.maxHp;
       u.hp = msg.hp !== undefined ? clamp(msg.hp, 1, u.maxHp) : Math.min(u.hp, u.maxHp);
@@ -892,7 +1011,12 @@ export default class CoopRoom extends Actor {
     }
 
     if (msg.type === 'return_lobby') {
-      if (u.seat !== this.room.hostSeat && this.room.phase !== 'summary') return;
+      // HOST AUTHORITY: only the Shift Foreman can reset the room, in every
+      // phase — a guest cannot yank the crew out of the summary screen.
+      if (u.seat !== this.room.hostSeat) {
+        conn.send({ type: 'room_error', code: 'not_host', message: 'Only the Shift Foreman (Host) can call another shift.' });
+        return;
+      }
       this.stopSimLoop();
       this.world = null;
       this.room.phase = 'lobby';

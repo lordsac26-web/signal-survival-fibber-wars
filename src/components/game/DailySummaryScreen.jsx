@@ -44,7 +44,8 @@ export default function DailySummaryScreen({ run, onMenu, onPractice, onOpenLead
             characterId: run.character.id,
             waveReached: run.wave,
             kills: run.kills,
-            runDurationSec: durationSec
+            runDurationSec: durationSec,
+            runToken: run.dailyRunToken
           });
           const payload = res?.data || {};
           submitted = Boolean(payload.ok);

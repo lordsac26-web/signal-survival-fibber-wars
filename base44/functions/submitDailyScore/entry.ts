@@ -1,9 +1,12 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { secrets } from 'base44:runtime';
 import {
   computeDailyScore,
   evaluateDailySubmission,
   isValidSubmittedDayKey
 } from '../../shared/dailyScoring.ts';
+import { verifyDailyRunToken, runTokenElapsedSec, RUN_TOKEN_SKEW_SEC } from '../../shared/dailyRunToken.ts';
+import { getDailyRunSigningKey } from '../../shared/dailyRunKey.ts';
 
 function sanitizeDisplayName(user) {
   const raw = String(user?.full_name || user?.email?.split('@')[0] || 'Technician').trim();
@@ -64,7 +67,52 @@ export default async function(req) {
       );
     }
 
+    // RUN TOKEN (trust boundary): plausibility bounds only reject impossible
+    // telemetry, so a caller can still POST plausible numbers without playing.
+    // A ranked run must be started through startDailyRun; the signed token is
+    // bound to this user, day and technician, and the claimed run length can
+    // never exceed the real time elapsed since the server issued it.
+    const secret = await getDailyRunSigningKey(base44, secrets.get('ACTOR_TOKEN_SECRET'));
+    if (!secret) {
+      return Response.json({ error: 'Ranked daily runs are not configured.' }, { status: 500 });
+    }
+    const runToken = await verifyDailyRunToken(body?.runToken, secret);
+    if (!runToken) {
+      return Response.json(
+        {
+          error: 'Ranked daily runs must be started through the official client.',
+          rejected: true,
+          reasons: ['run_token_invalid']
+        },
+        { status: 403 }
+      );
+    }
+    if (runToken.d !== dayKey || runToken.u !== userId || runToken.c !== characterId) {
+      return Response.json(
+        { error: 'Run token does not match this run.', rejected: true, reasons: ['run_token_mismatch'] },
+        { status: 403 }
+      );
+    }
+    const runElapsedSec = runTokenElapsedSec(runToken.i, now);
+    if (!Number.isFinite(runElapsedSec) || runElapsedSec < 0) {
+      return Response.json(
+        { error: 'Run token clock is invalid.', rejected: true, reasons: ['run_token_clock'] },
+        { status: 403 }
+      );
+    }
+
     const roundedDuration = Math.max(0, Math.round(runDurationSec));
+    if (roundedDuration > runElapsedSec + RUN_TOKEN_SKEW_SEC) {
+      return Response.json(
+        {
+          error: 'Reported run length exceeds the time since the run started.',
+          rejected: true,
+          reasons: ['duration_exceeds_run_elapsed']
+        },
+        { status: 422 }
+      );
+    }
+
     const sanity = evaluateDailySubmission(
       {
         dayKey,

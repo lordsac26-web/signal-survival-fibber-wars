@@ -567,7 +567,7 @@ export default function Multiplayer() {
         run={run || createRun(characterById(selectedCharId), false, 1)}
         newUnlocks={newUnlocks}
         onMenu={handleLeaveRoom}
-        onRetry={coop.returnToLobby}
+        onRetry={coop.isHost ? coop.returnToLobby : handleLeaveRoom}
       />
     </>
   );

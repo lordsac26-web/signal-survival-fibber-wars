@@ -3,6 +3,7 @@ import { resumeAudio } from '@/game/audio';
 import { saveCheckpoint, recordRun, updateProfile } from '@/game/storage';
 import { createRun, normalizeRun, advanceRunWave } from '@/game/progression/runRules';
 import { createDailyRun } from '@/game/daily/dailyRules';
+import { base44 } from '@/api/base44Client';
 import { applyStartingKit } from '@/game/progression/startingKit';
 import { enterShop, shopTransaction } from '@/game/shop/shopRules';
 import { pickUpgrade, upgradeChoices, rerollUpgradeChoices, skipUpgrade } from '@/game/progression/upgradeRules';
@@ -18,9 +19,17 @@ export default function useSoloSession(profile){
     const next={...createRun(c,alt,Math.floor(Math.random()*0x7fffffff)),useAlt:alt};
     current.current=next;setRun(next);navigate('loadout'); // tool choice first; nothing persists until it is confirmed
   };
-  const startDaily=({dayKey,ranked=true}={})=>{
+  const startDaily=async({dayKey,ranked=true}={})=>{
     resumeAudio();
-    const next=createDailyRun({dayKey,ranked});
+    // RANKED RUN TOKEN: the server records when a ranked run starts and bounds
+    // the claimed length by the real time elapsed since. No token (offline, or
+    // already submitted today) means the shift stays playable but unranked.
+    let token=null,canRank=ranked;
+    if(ranked){
+      try{const res=await base44.functions.invoke('startDailyRun',{dayKey});token=res?.data?.token||null}catch{token=null}
+      if(!token)canRank=false;
+    }
+    const next={...createDailyRun({dayKey,ranked:canRank}),dailyRunToken:token};
     current.current=next;setRun(next);setUnlocks([]);navigate('game'); // daily runs never touch profile/checkpoint
   };
   const confirmKit=pickedIds=>{

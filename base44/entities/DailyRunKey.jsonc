@@ -1,0 +1,39 @@
+{
+  "name": "DailyRunKey",
+  "type": "object",
+  "properties": {
+    "value": {
+      "type": "string",
+      "description": "Server-only HMAC signing key for ranked daily-run tokens. Never exposed to app clients."
+    },
+    "createdAt": {
+      "type": "string",
+      "description": "ISO timestamp when this key was generated."
+    }
+  },
+  "required": [
+    "value"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
