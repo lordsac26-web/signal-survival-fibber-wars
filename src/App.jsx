@@ -16,6 +16,7 @@ import LoginRedirect from '@/components/game/LoginRedirect';
 import Player from '@/pages/Player';
 import FieldGuide from '@/pages/FieldGuide';
 import Settings from '@/pages/Settings';
+import Guest from '@/pages/Guest';
 import { lazy, Suspense } from 'react';
 // Add page imports here
 
@@ -34,7 +35,7 @@ const AuthenticatedApp = () => {
   }
 
   // Public landing/guide/settings/auth never redirect. ProtectedRoute owns login.
-  const publicPaths = ['/', '/field-guide', '/settings', '/login', '/register', '/forgot-password', '/reset-password'];
+  const publicPaths = ['/', '/guest', '/field-guide', '/settings', '/login', '/register', '/forgot-password', '/reset-password'];
   if (authError?.type === 'user_not_registered' && !publicPaths.includes(window.location.pathname)) return <UserNotRegisteredError />;
 
   // Render the main app
@@ -42,6 +43,7 @@ const AuthenticatedApp = () => {
     <Routes>
       {/* Add your page Route elements here */}
       <Route path="/" element={<Home />} />
+      <Route path="/guest" element={<Guest />} />
       <Route path="/field-guide" element={<FieldGuide />} />
       <Route path="/settings" element={<Settings />} />
       <Route path="/login" element={<Login />} />

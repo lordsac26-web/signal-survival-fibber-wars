@@ -33,9 +33,12 @@ export function createSeededRandom(seed = 1) {
 // Budgeted spawn director for one wave.
 // Refills steadily across waveDuration(wave) so spawns stay evenly paced and
 // total director spend never exceeds the wave's totalBudget.
-export function createWaveDirector({ wave, theme = 'standard', random = Math.random } = {}) {
+export function createWaveDirector({ wave, theme = 'standard', random = Math.random, durationOverride = null } = {}) {
   const themeDef = themeById(theme);
-  const duration = waveDuration(wave);
+  // durationOverride is used only by the guest quick run, whose waves are
+  // longer than the tuned curve. Normal runs pass null, so the refill window is
+  // byte-identical to before.
+  const duration = durationOverride ?? waveDuration(wave);
   const totalBudget = Math.round(waveBudget(wave) * themeDef.budgetMult);
   const initialCredits = Math.min(totalBudget, Math.max(4, totalBudget * 0.12));
   const refillRate = duration > 0 ? Math.max(0, totalBudget - initialCredits) / duration : 0;

@@ -8,7 +8,7 @@ import { preloadArenaFloor } from '@/game/art/arenaFloor';
 import StatsScreen from '@/components/game/StatsScreen'; // NEW: the Brotato-style stat sheet overlay
 import { reportEnemyVisual } from '@/game/art/enemyDrawGuard';
 
-export default function GameArena({ run, onFinish }) {
+export default function GameArena({ run, onFinish, onGameEvent = null, overlay = null }) {
   const canvas = useRef(null);
   const input = useRef({ x: 0, y: 0, special: false });
 
@@ -74,7 +74,8 @@ export default function GameArena({ run, onFinish }) {
       if(disposed)return;
       clean=createSignalEngine(canvas.current,run,input,{
         hud:nextHud=>{setHud(nextHud);run.onCoopTelemetry?.(nextHud)},reach:reach=>setHud(current=>({...current,...reach})),finish:onFinish,
-        flash:t=>{setFlash(t);setTimeout(()=>setFlash(''),1400)}
+        flash:t=>{setFlash(t);setTimeout(()=>setFlash(''),1400)},
+        event:onGameEvent?e=>onGameEvent(e):undefined
       },paused,art,lagArt,truckArt,squirrelArt,blobArt,pedestalArt,puddingArt,jitterArt,peteArt,bendArt,critterArt,apparitionArt,routerArt,arenaFloor,barricadeSprite,{idle:cabinetIdle,active:cabinetActive});
       setArtStatus('');
     }).catch(error=>{if(!disposed)setArtStatus(error.message)});
@@ -126,6 +127,10 @@ export default function GameArena({ run, onFinish }) {
       />
       <div className="relative min-h-0 flex-1">
         <canvas ref={canvas} className="block h-full w-full" />
+        {hud.maxHp > 0 && hud.hp > 0 && hud.hp / hud.maxHp <= 0.25 && (
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-0 z-10 ring-inset ring-rose-500/40 ${run.reducedMotion ? 'ring-4' : 'ring-4 motion-safe:animate-pulse'}`} />
+        )}
+        {overlay}
         <TouchControls input={input} />
         {artStatus && <div className="absolute inset-0 z-30 flex items-center justify-center bg-game-bg/95 p-6 text-game-ink"><div role={artStatus==='loading'?'status':'alert'} className="max-w-lg text-center"><p>{artStatus==='loading'?'Loading character and enemy sprite assets…':`Sprite assets could not start: ${artStatus}`}</p>{artStatus!=='loading' && <button className="mt-4 min-h-11 rounded-lg bg-game-signal px-4 font-bold text-game-bg" onClick={()=>setArtAttempt(n=>n+1)}>Retry sprite assets</button>}</div></div>}
       </div>
