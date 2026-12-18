@@ -1,9 +1,10 @@
 // Server-only HMAC signing key for ranked daily-run tokens.
 //
-// Prefers the app's ACTOR_TOKEN_SECRET when it has a value. Otherwise it uses a
-// server-generated key stored in DailyRunKey, whose row-level security lets only
-// admins (and the service role) read it — so the client can never derive a valid
-// token on its own and the leaderboard keeps working without manual setup.
+// Prefers the app's DAILY_RUN_SECRET (then ACTOR_TOKEN_SECRET) when it has a
+// value. Otherwise it uses a server-generated key stored in DailyRunKey, whose
+// row-level security lets only admins (and the service role) read it — so the
+// client can never derive a valid token on its own and the leaderboard keeps
+// working without manual setup.
 
 const FALLBACK_ENTITY = 'DailyRunKey';
 

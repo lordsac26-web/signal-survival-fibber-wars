@@ -72,7 +72,7 @@ export default async function(req) {
     // A ranked run must be started through startDailyRun; the signed token is
     // bound to this user, day and technician, and the claimed run length can
     // never exceed the real time elapsed since the server issued it.
-    const secret = await getDailyRunSigningKey(base44, secrets.get('ACTOR_TOKEN_SECRET'));
+    const secret = await getDailyRunSigningKey(base44, secrets.get('DAILY_RUN_SECRET') || secrets.get('ACTOR_TOKEN_SECRET'));
     if (!secret) {
       return Response.json({ error: 'Ranked daily runs are not configured.' }, { status: 500 });
     }

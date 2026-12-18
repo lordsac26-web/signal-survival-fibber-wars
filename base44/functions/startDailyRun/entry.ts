@@ -23,7 +23,7 @@ export default async function(req) {
       return Response.json({ error: 'Invalid or expired UTC dayKey.' }, { status: 400 });
     }
 
-    const secret = await getDailyRunSigningKey(base44, secrets.get('ACTOR_TOKEN_SECRET'));
+    const secret = await getDailyRunSigningKey(base44, secrets.get('DAILY_RUN_SECRET') || secrets.get('ACTOR_TOKEN_SECRET'));
     if (!secret) {
       return Response.json({ error: 'Ranked daily runs are not configured.' }, { status: 500 });
     }
