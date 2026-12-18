@@ -79,6 +79,8 @@ export function createGuestRun(characterId, { quick = false, seed, reducedMotion
 }
 
 export function guestAdvanceWave(run) {
+  // The ticket is five waves long: a finished boss wave can never open a sixth.
+  if (run.quick && run.wave >= QUICK_WAVES) return run;
   const next = advanceRunWave(run);
   const stipend = guestWaveStipend(run);
   const out = {
