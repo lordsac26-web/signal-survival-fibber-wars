@@ -4,8 +4,8 @@ import {
   evaluateDailySubmission,
   isValidSubmittedDayKey
 } from '../../shared/dailyScoring.ts';
-import { verifyDailyRunToken, runTokenElapsedSec, RUN_TOKEN_SKEW_SEC } from '../../shared/dailyRunToken.ts';
-import { configuredDailyRunSecrets, getDailyRunSigningKey } from '../../shared/dailyRunKey.ts';
+import { runTokenElapsedSec, RUN_TOKEN_SKEW_SEC } from '../../shared/dailyRunToken.ts';
+import { findTrackedTicket, resolveDailyRunToken, trackedWave } from '../../shared/dailyRunLedger.ts';
 
 function sanitizeDisplayName(user) {
   const raw = String(user?.full_name || user?.email?.split('@')[0] || 'Technician').trim();
@@ -66,23 +66,11 @@ export default async function(req) {
       );
     }
 
-    // RUN TOKEN (trust boundary): plausibility bounds only reject impossible
-    // telemetry, so a caller can still POST plausible numbers without playing.
-    // A ranked run must be started through startDailyRun; the signed token is
-    // bound to this user, day and technician, and the claimed run length can
-    // never exceed the real time elapsed since the server issued it.
-    // Verify against every server-only key the app can hold: either configured
-    // secret, then the stored DailyRunKey record. A run started while the secret
-    // was still propagating between runtimes then still submits.
-    let runToken = null;
-    for (const key of configuredDailyRunSecrets()) {
-      runToken = await verifyDailyRunToken(body?.runToken, key);
-      if (runToken) break;
-    }
-    if (!runToken) {
-      const storedKey = await getDailyRunSigningKey(base44, '');
-      if (storedKey) runToken = await verifyDailyRunToken(body?.runToken, storedKey);
-    }
+    // RUN TOKEN + WAVE LEDGER (trust boundary): the signed token proves the run
+    // started through startDailyRun, and reportDailyWave wrote every wave start
+    // onto that ticket with a server timestamp while the run was played. The
+    // ranked wave count comes from that server-side record, never from this POST.
+    const runToken = await resolveDailyRunToken(base44, body?.runToken);
     if (!runToken) {
       return Response.json(
         {
@@ -99,6 +87,23 @@ export default async function(req) {
         { status: 403 }
       );
     }
+    // SERVER-RECORDED PROGRESS: rank the wave count the ledger actually recorded
+    // during the run. A claim above it is capped to it, so a fabricated high wave
+    // buys nothing, and the plausibility bounds below are applied to the verified
+    // wave rather than the claimed one.
+    const trackedTicket = await findTrackedTicket(base44, runToken);
+    if (!trackedTicket) {
+      return Response.json(
+        {
+          error: 'This ranked run was not tracked by the server, so it cannot be ranked.',
+          rejected: true,
+          reasons: ['run_not_tracked']
+        },
+        { status: 403 }
+      );
+    }
+    const rankedWave = Math.min(waveReached, trackedWave(trackedTicket));
+
     const runElapsedSec = runTokenElapsedSec(runToken.i, now);
     if (!Number.isFinite(runElapsedSec) || runElapsedSec < 0) {
       return Response.json(
@@ -123,7 +128,7 @@ export default async function(req) {
       {
         dayKey,
         characterId,
-        waveReached,
+        waveReached: rankedWave,
         kills,
         runDurationSec: roundedDuration
       },
@@ -132,9 +137,12 @@ export default async function(req) {
       now
     );
 
-    // TRUST BOUNDARY: client telemetry is untrusted input, not proof of play.
-    // Impossible or time-inconsistent values are REJECTED (no row is written,
-    // so nothing can be ranked), never stored as a flagged-but-scored entry.
+    // TRUST BOUNDARY: the wave count is the server's own record and the run
+    // length is bounded by the real time elapsed since the ticket was issued;
+    // kills are client input but bounded by that real elapsed time and by the
+    // verified wave's ceiling. Anything impossible or time-inconsistent is
+    // REJECTED (no row is written, so nothing can be ranked), never stored as a
+    // flagged-but-scored entry.
     if (sanity.reasons.length > 0) {
       return Response.json(
         {
@@ -146,14 +154,14 @@ export default async function(req) {
       );
     }
 
-    const score = computeDailyScore({ waveReached, kills, runDurationSec: roundedDuration });
+    const score = computeDailyScore({ waveReached: rankedWave, kills, runDurationSec: roundedDuration });
 
     const record = await base44.asServiceRole.entities.DailyScore.create({
       dayKey,
       userId,
       displayName: sanitizeDisplayName(user),
       characterId,
-      waveReached,
+      waveReached: rankedWave,
       kills,
       score,
       runDurationSec: roundedDuration,

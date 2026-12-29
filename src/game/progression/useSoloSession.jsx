@@ -56,6 +56,19 @@ export default function useSoloSession(profile){
   const shopAction=event=>{const next=shopTransaction(current.current,event);assign(next,'shop')};
   const reroll=()=>{if(phase.current!=='upgrade')return;try{assign(rerollUpgradeChoices(current.current),'upgrade')}catch(e){toast({title:'Reroll unavailable',description:e.message})}};
   const skip=()=>{if(phase.current!=='upgrade')return;const next=skipUpgrade(current.current);const where=next.pendingLevels>0?'upgrade':'shop';assign(where==='shop'?enterShop(next):next,where)};
-  const nextWave=()=>{if(phase.current!=='shop')return;assign(advanceRunWave(current.current),'game',false)};
+  const nextWave=()=>{
+    if(phase.current!=='shop')return;
+    const next=advanceRunWave(current.current);
+    // RANKED WAVE LEDGER: the server records each wave start as it happens, so a
+    // ranked score is ranked from server-observed progress, not the final POST.
+    // A failed report leaves that wave untracked (the submission is capped to the
+    // tracked count) and never blocks the run from continuing.
+    if(next.daily&&next.dailyRanked&&next.dailyRunToken){
+      // Not awaited: the wave starts immediately, and a late report can only
+      // ever lower the ranked wave count, never raise it.
+      base44.functions.invoke('reportDailyWave',{runToken:next.dailyRunToken,wave:next.wave}).catch(()=>{});
+    }
+    assign(next,'game',false);
+  };
   return {screen,run,newUnlocks,navigate,start,startDaily,confirmKit,newRun,resume,finish,upgrade,reroll,skip,shopAction,nextWave};
 }

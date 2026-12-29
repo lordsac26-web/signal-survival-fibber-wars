@@ -18,6 +18,20 @@
       "type": "string",
       "format": "date-time",
       "description": "When the ticket was issued."
+    },
+    "nonce": {
+      "type": "string",
+      "description": "Server-only nonce carried by this ticket's signed run token. The key the server-side wave ledger is looked up by."
+    },
+    "lastWave": {
+      "type": "integer",
+      "default": 1,
+      "description": "Highest wave start the server has itself recorded for this ticket (written only by reportDailyWave)."
+    },
+    "lastWaveAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server timestamp of the most recent recorded wave start."
     }
   },
   "required": [

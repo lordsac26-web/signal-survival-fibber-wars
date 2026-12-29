@@ -46,16 +46,19 @@ export default async function(req) {
 
     const characterId = dailyCharacterId(dayKey);
     const issuedAt = now.getTime();
-    const token = await signDailyRunToken(
-      { dayKey, userId, characterId, issuedAt, nonce: crypto.randomUUID() },
-      secret
-    );
+    // The nonce ties the signed token to this ticket row, which is also the row
+    // reportDailyWave writes the run's wave ledger onto.
+    const nonce = crypto.randomUUID();
+    const token = await signDailyRunToken({ dayKey, userId, characterId, issuedAt, nonce }, secret);
 
     const start = await base44.asServiceRole.entities.DailyRunStart.create({
       dayKey,
       userId,
       characterId,
-      issuedAt: new Date(issuedAt).toISOString()
+      issuedAt: new Date(issuedAt).toISOString(),
+      nonce,
+      lastWave: 1,
+      lastWaveAt: new Date(issuedAt).toISOString()
     });
 
     // Race guard: concurrent starts can all pass the check above. Keep the
