@@ -626,6 +626,15 @@ export default class CoopRoom extends Actor {
   }
 
   ensureHostSeat() {
+    // HOST AUTHORITY (OWASP A01): once the room is bound to a listing, only that
+    // listing's creator holds the host seat. While the creator is away nobody
+    // does (seat 0), so the member who happened to take seat 1 — the seat the
+    // room starts on — can never inherit launch, arena or reset control.
+    if (this.room.creatorUserId) {
+      const owner = [...this.users.values()].find((u) => u.connected !== false && String(u.userId || '') === String(this.room.creatorUserId));
+      this.room.hostSeat = owner ? owner.seat : 0;
+      return;
+    }
     const connected = [...this.users.values()].filter((u) => u.connected !== false).map((u) => u.seat).sort((a, b) => a - b);
     const all = [...this.users.values()].map((u) => u.seat).sort((a, b) => a - b);
     const pool = connected.length ? connected : all;
@@ -772,6 +781,19 @@ export default class CoopRoom extends Actor {
 
     if (msg.type === 'init_room' || msg.type === 'join_room') {
       if (typeof msg.roomId === 'string' && msg.roomId.trim() && !this.room.roomId) this.room.roomId = msg.roomId.trim().slice(0, 64);
+      // HOST AUTHORITY (OWASP A01): a listing-bound room belongs to the account
+      // that created the listing. The owner is read from the listing RECORD, on
+      // whichever handshake first names it, so a watcher racing the creator into
+      // the room (or joining without init_room) can never become its owner.
+      // Only the id this room is already known by is trusted for that lookup, so
+      // a guest cannot hand the room a listing of their own to be crowned owner.
+      if (!this.room.creatorUserId && this.room.roomId && /^[a-f0-9]{24}$/i.test(this.room.roomId)) {
+        try {
+          const lobby = await this.client.asServiceRole.entities.CoopLobby.get(this.room.roomId);
+          if (lobby?.created_by_id) this.room.creatorUserId = String(lobby.created_by_id);
+        } catch { /* not a lobby listing: a private room */ }
+        if (this.room.creatorUserId) this.ensureHostSeat();
+      }
       if (msg.type === 'init_room' && this.room.phase === 'lobby') {
         const senderUserId = u.userId || (conn.identity?.type === 'authenticated' ? conn.identity.userId : null);
         if (senderUserId) u.userId = senderUserId;
@@ -793,12 +815,12 @@ export default class CoopRoom extends Actor {
             if (lobby?.created_by_id && String(lobby.created_by_id) === senderUserId) ownedLobby = lobby;
           } catch { /* private room or missing registry record */ }
         }
-        if (!this.room.creatorUserId && ownedLobby?.created_by_id) this.room.creatorUserId = String(ownedLobby.created_by_id);
         const creator = this.room.creatorUserId || null;
-        const mayClaimHost =
-          this.room.hostSeat === u.seat ||
-          (!creator && this.users.size <= 1) ||
-          (!!creator && !!senderUserId && senderUserId === creator);
+        // A listing-bound room is host-controlled by its creator alone. The
+        // first-member fallback stays only for private rooms with no listing.
+        const mayClaimHost = creator
+          ? (!!senderUserId && senderUserId === creator)
+          : (this.room.hostSeat === u.seat || this.users.size <= 1);
         if (mayClaimHost) {
           this.room.hostSeat = u.seat;
           if (!creator && senderUserId) this.room.creatorUserId = senderUserId;
@@ -1009,10 +1031,21 @@ export default class CoopRoom extends Actor {
       if (Array.isArray(msg.statMods)) u.statMods = sanitizeOwnedList(msg.statMods, 24);
       u.effStats = computeEffectiveStats(u);
       u.maxHp = u.effStats.maxHp;
-      u.hp = msg.hp !== undefined ? clamp(msg.hp, 1, u.maxHp) : Math.min(u.hp, u.maxHp);
-      if (msg.signal !== undefined) u.signal = clamp(msg.signal, 0, (u.earnedSignal || 0) + 500);
-      if (msg.level !== undefined) u.level = clamp(msg.level, 0, 200);
-      if (msg.pendingLevels !== undefined) u.pendingLevels = clamp(msg.pendingLevels, 0, 50);
+      // SERVER-TRUSTED INTERMISSION STATE (CWE-20): the client's numbers may only
+      // move these DOWN. Health and signal come from the server's own combat
+      // simulation (finishCombatWave, in-world pickups), so a modified client can
+      // report what it spent but can no longer heal itself or mint currency, and
+      // levels stay bounded by the xp the server itself recorded.
+      const serverHp = Math.max(1, Math.min(Number.isFinite(u.hp) ? u.hp : u.maxHp, u.maxHp));
+      u.hp = Number.isFinite(msg.hp) ? Math.max(1, Math.min(serverHp, Math.round(msg.hp))) : serverHp;
+      if (Number.isFinite(msg.signal)) u.signal = Math.max(0, Math.min(u.signal || 0, Math.floor(msg.signal)));
+      if (Number.isFinite(msg.level) || Number.isFinite(msg.pendingLevels)) {
+        const earnedLevels = (u.level || 0) + (u.pendingLevels || 0);
+        const total = Number.isFinite(msg.level) ? clamp(Math.floor(msg.level), 0, earnedLevels) : earnedLevels;
+        const pending = Number.isFinite(msg.pendingLevels) ? clamp(Math.floor(msg.pendingLevels), 0, total) : Math.min(u.pendingLevels || 0, total);
+        u.level = total - pending;
+        u.pendingLevels = pending;
+      }
       if (msg.type === 'intermission_ready') u.intermissionReady = true;
       this.room.teamSignal = [...this.users.values()].reduce((s, p) => s + Math.round(p.signal || 0), 0);
       this.room.revision = (this.room.revision || 0) + 1;
